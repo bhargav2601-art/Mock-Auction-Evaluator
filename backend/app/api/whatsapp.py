@@ -42,6 +42,7 @@ class WhatsAppAnalyseReq(BaseModel):
     teams: list[VerifiedTeamItem] = Field(..., min_length=1)
     rules: Optional[dict[str, Any]] = None
     iterations: int = Field(5000, ge=200, le=20000)
+    evaluation_mode: str = Field("all_teams", pattern="^(all_teams|strict_ipl)$")
 
 
 @router.post("/parse")
@@ -71,7 +72,7 @@ def analyse_whatsapp_teams(
     db.commit()
 
     payload = [t.model_dump() for t in req.teams]
-    bg.add_task(run_whatsapp_evaluation_job, job_id, req.auction_name, payload, req.rules, req.iterations)
+    bg.add_task(run_whatsapp_evaluation_job, job_id, req.auction_name, payload, req.rules, req.iterations, req.evaluation_mode)
     return {"job_id": job_id, "status": "queued"}
 
 

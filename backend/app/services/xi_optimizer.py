@@ -16,17 +16,20 @@ TACTICAL_MODES = [
 
 def _is_genuine_bowler(p: dict[str, Any]) -> bool:
     matches = max(1, int(p.get("total_t20_matches") or 1))
-    bpm = float(p.get("career_balls_bowled") or 0) / matches
+    bb = float(p.get("career_balls_bowled") or 0)
+    bpm = bb / matches
     return (
-        p.get("primary_role") in ("Bowler", "All-Rounder")
-        or (bpm >= 10.0 and float(p.get("career_balls_bowled") or 0) >= 60 and p.get("bowling_rating") is not None)
+        p.get("primary_role") in ("Bowler", "All-Rounder", "Batting All-Rounder")
+        or (bpm >= 5.5 and bb >= 120)
+        or (bpm >= 9.0 and bb >= 60 and p.get("bowling_rating") is not None)
     )
 
 
 def _is_part_time_or_better_bowler(p: dict[str, Any]) -> bool:
     matches = max(1, int(p.get("total_t20_matches") or 1))
-    bpm = float(p.get("career_balls_bowled") or 0) / matches
-    return _is_genuine_bowler(p) or (bpm >= 5.5 and float(p.get("career_balls_bowled") or 0) >= 36)
+    bb = float(p.get("career_balls_bowled") or 0)
+    bpm = bb / matches
+    return _is_genuine_bowler(p) or (bpm >= 4.0 and bb >= 48)
 
 
 def _is_wicketkeeper(p: dict[str, Any]) -> bool:
@@ -91,10 +94,104 @@ def _tactical_player_value(p: dict[str, Any], mode: str) -> float:
     return val
 
 
+def _build_provisional_xi(
+    available: list[dict[str, Any]],
+    unavailable: list[dict[str, Any]],
+    violations: list[str],
+    os_limit: int,
+    mode: str,
+) -> dict[str, Any]:
+    """
+    Build a transparent best-available provisional XI when strict IPL legality
+    cannot be satisfied (all-team mock auction mode). Clearly labels every violated
+    constraint without fabricating missing players or statistics.
+    """
+    if not available:
+        return {
+            "mode": mode,
+            "is_legal": False,
+            "compliance_status": "insufficient_data",
+            "violated_constraints": violations or ["No available players in squad."],
+            "eligibility_warnings": violations or ["No available players in squad."],
+            "playing_xi": [],
+            "impact_player_options": [],
+            "best_impact_player": None,
+            "bench": [],
+            "unavailable": unavailable,
+            "strong_excluded_players": [],
+            "overseas_count": 0,
+            "overseas_limit": os_limit,
+            "bowling_options_count": 0,
+            "bowling_distribution": [],
+            "captain": None,
+            "wicketkeeper": None,
+            "xi_avg_rating": None,
+            "solver_status": "INSUFFICIENT_DATA",
+        }
+
+    # Select up to 11 players maximizing tactical value while prioritizing WK/bowlers when present
+    target_n = min(11, len(available))
+    scored = sorted(
+        available,
+        key=lambda p: (
+            _tactical_player_value(p, mode)
+            + (0.35 if _is_genuine_bowler(p) else 0.0)
+            + (0.30 if _is_wicketkeeper(p) else 0.0)
+        ),
+        reverse=True,
+    )
+    xi_raw = [dict(p) for p in scored[:target_n]]
+    bench_raw = [dict(p) for p in scored[target_n:]]
+    xi_sorted = sorted(xi_raw, key=lambda p: (_batting_order_key(p), -(float(p.get("batting_rating") or 0))))
+    for pos, p in enumerate(xi_sorted, start=1):
+        p["batting_order"] = pos
+
+    os_in_xi = sum(1 for p in xi_sorted if p.get("is_overseas", False))
+    bowlers_in_xi = sum(1 for p in xi_sorted if _is_genuine_bowler(p))
+    explicit_cap = next((p for p in xi_sorted if p.get("is_captain")), None)
+    captain = explicit_cap or max(xi_sorted, key=lambda p: float(p.get("overall_rating") or 0))
+    wk_candidates = [p for p in xi_sorted if _is_wicketkeeper(p)]
+    wicketkeeper = max(wk_candidates, key=lambda p: float(p.get("overall_rating") or 0)) if wk_candidates else None
+
+    imp_sorted = sorted(bench_raw, key=lambda p: _tactical_player_value(p, mode), reverse=True)
+    imp_options = [
+        {
+            **cand,
+            "impact_use_case": "Provisional Impact option (non-compliant squad)",
+            "eligible_reason": "Best available bench substitute under provisional evaluation",
+        }
+        for cand in imp_sorted[:5]
+    ]
+
+    return {
+        "mode": mode,
+        "is_legal": False,
+        "compliance_status": "provisional_non_compliant",
+        "violated_constraints": violations,
+        "eligibility_warnings": violations,
+        "playing_xi": xi_sorted,
+        "impact_player_options": imp_options,
+        "best_impact_player": imp_options[0] if imp_options else None,
+        "bench": sorted(bench_raw, key=lambda x: float(x.get("overall_rating") or 0), reverse=True),
+        "unavailable": unavailable,
+        "strong_excluded_players": [],
+        "overseas_count": os_in_xi,
+        "overseas_limit": os_limit,
+        "bowling_options_count": bowlers_in_xi,
+        "bowling_distribution": _allocate_bowling_overs(xi_sorted),
+        "captain": {"id": captain["id"], "name": captain["official_name"]},
+        "wicketkeeper": {"id": wicketkeeper["id"], "name": wicketkeeper["official_name"]} if wicketkeeper else None,
+        "xi_avg_rating": round(sum(float(p.get("overall_rating") or 0) for p in xi_sorted) / len(xi_sorted), 3),
+        "solver_status": "PROVISIONAL",
+        "impact_rule_note": "Provisional XI generated for all-team mock auction comparison; strict IPL violations are listed above.",
+    }
+
+
 def optimize_playing_xi(
     squad_players: list[dict[str, Any]],
     rules: Optional[dict[str, Any]] = None,
     mode: str = "balanced",
+    strict_mode: bool = False,
 ) -> dict[str, Any]:
     """
     Solve the strongest legal Playing XI using Google OR-Tools CP-SAT constraint programming.
@@ -105,7 +202,8 @@ def optimize_playing_xi(
       - At least 5 genuine bowling options (configurable)
       - Only available players
       - Best eligible Impact Player (must be Indian if XI has 4 overseas players!)
-    If no legal XI exists, returns exact violated constraints instead of fabricating one.
+    When strict_mode=False (default all-team mock auction mode) and strict legality is
+    impossible, builds a clearly-flagged provisional best-available XI instead of zeroing out.
     """
     rules = rules or {}
     os_limit = int(rules.get("overseas_xi_limit", 4))
@@ -118,10 +216,10 @@ def optimize_playing_xi(
     violations: list[str] = []
     if len(available) < 11:
         violations.append(f"Only {len(available)} available players in squad (minimum 11 required).")
-    indian_avail = [p for p in available if not p.get("is_overseas", False)]
-    if len(indian_avail) < (11 - os_limit):
+    non_os_avail = [p for p in available if not p.get("is_overseas", False)]
+    if len(non_os_avail) < (11 - os_limit):
         violations.append(
-            f"Only {len(indian_avail)} Indian players available; need at least {11 - os_limit} to satisfy max {os_limit} overseas rule."
+            f"Only {len(non_os_avail)} non-overseas players available; need at least {11 - os_limit} to satisfy max {os_limit} overseas rule."
         )
     wk_avail = [p for p in available if _is_wicketkeeper(p)]
     if require_wk and len(wk_avail) < 1:
@@ -133,10 +231,14 @@ def optimize_playing_xi(
         )
 
     if violations:
+        if not strict_mode and len(available) > 0:
+            return _build_provisional_xi(available, unavailable, violations, os_limit, mode)
         return {
             "mode": mode,
             "is_legal": False,
+            "compliance_status": "insufficient_data" if len(available) == 0 else "non_compliant_excluded",
             "violated_constraints": violations,
+            "eligibility_warnings": violations,
             "playing_xi": [],
             "impact_player_options": [],
             "best_impact_player": None,
@@ -144,6 +246,7 @@ def optimize_playing_xi(
             "unavailable": unavailable,
             "strong_excluded_players": [],
             "overseas_count": 0,
+            "overseas_limit": os_limit,
             "bowling_options_count": 0,
             "captain": None,
             "wicketkeeper": None,
@@ -216,10 +319,18 @@ def optimize_playing_xi(
         solver2.parameters.num_search_workers = 1
         status = solver2.Solve(model2)
         if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+            if not strict_mode and len(available) > 0:
+                return _build_provisional_xi(
+                    available, unavailable,
+                    ["Optimizer could not satisfy strict IPL combination rules simultaneously."],
+                    os_limit, mode,
+                )
             return {
                 "mode": mode,
                 "is_legal": False,
+                "compliance_status": "non_compliant_excluded",
                 "violated_constraints": ["Optimizer could not find a feasible XI under the configured rules."],
+                "eligibility_warnings": ["Optimizer could not find a feasible XI under the configured rules."],
                 "playing_xi": [],
                 "impact_player_options": [],
                 "best_impact_player": None,
@@ -227,6 +338,7 @@ def optimize_playing_xi(
                 "unavailable": unavailable,
                 "strong_excluded_players": [],
                 "overseas_count": 0,
+                "overseas_limit": os_limit,
                 "bowling_options_count": 0,
                 "captain": None,
                 "wicketkeeper": None,
@@ -299,7 +411,9 @@ def optimize_playing_xi(
     return {
         "mode": mode,
         "is_legal": True,
+        "compliance_status": "strict_legal",
         "violated_constraints": [],
+        "eligibility_warnings": [],
         "playing_xi": xi_sorted,
         "impact_player_options": imp_options,
         "best_impact_player": imp_options[0] if imp_options else None,
@@ -349,5 +463,9 @@ def _allocate_bowling_overs(xi: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def generate_all_tactical_xis(
     squad_players: list[dict[str, Any]],
     rules: Optional[dict[str, Any]] = None,
+    strict_mode: bool = False,
 ) -> dict[str, Any]:
-    return {mode: optimize_playing_xi(squad_players, rules=rules, mode=mode) for mode in TACTICAL_MODES}
+    return {
+        mode: optimize_playing_xi(squad_players, rules=rules, mode=mode, strict_mode=strict_mode)
+        for mode in TACTICAL_MODES
+    }

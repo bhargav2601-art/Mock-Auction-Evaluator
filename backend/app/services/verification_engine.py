@@ -54,7 +54,12 @@ def run_independent_verification(
             if bal_xi.get("bowling_options_count", 0) < min_bowlers:
                 critical_issues.append(f"{tr['team_name']}: fewer than {min_bowlers} bowling options")
         else:
-            warnings.append(f"{tr['team_name']} could not form a legal XI: {'; '.join(bal_xi.get('violated_constraints', []))}")
+            status_lbl = bal_xi.get("compliance_status", "non_compliant")
+            viols = "; ".join(bal_xi.get("violated_constraints", []))
+            if status_lbl == "provisional_non_compliant":
+                warnings.append(f"{tr['team_name']} evaluated with PROVISIONAL XI (strict IPL warnings: {viols})")
+            else:
+                warnings.append(f"{tr['team_name']} could not form a legal XI: {viols}")
 
         # Low-confidence check
         if float(tr.get("confidence_score", 0)) < 0.55:

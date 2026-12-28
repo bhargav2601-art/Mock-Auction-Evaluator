@@ -118,7 +118,9 @@ def infer_indian_status(
     espn_country_hint: Optional[str] = None,
 ) -> tuple[bool, Optional[str], str]:
     """
-    Determine Indian vs Overseas status from verified competition evidence without guessing silently.
+    Determine Indian vs Overseas status strictly from verified national-team (T20I)
+    or Indian domestic (SMAT) representation. Never assigns a franchise/county team
+    as nationality, and never guesses overseas when nationality metadata is missing.
     Returns (is_indian, nationality_or_none, evidence_source).
     """
     if espn_country_hint:
@@ -129,18 +131,22 @@ def infer_indian_status(
     # Strongest authoritative signal: represented India in T20Is
     if "T20I" in comp_codes and "india" in lower_teams:
         return True, "India", "cricsheet_t20i_representation"
-    # Represented a different national team in T20Is
-    t20i_other = {t for t in lower_teams if t not in IPL_TEAM_NAMES and t not in INDIAN_DOMESTIC_TEAMS and t != "india"}
-    if "T20I" in comp_codes and t20i_other:
-        # Check if they explicitly played in SMAT (Indian domestic) — edge case rare
+    # Represented a recognized national team in T20Is (exclude franchise/county teams!)
+    known_nations = {
+        "australia", "england", "south africa", "new zealand", "pakistan", "west indies",
+        "sri lanka", "bangladesh", "afghanistan", "ireland", "zimbabwe", "netherlands",
+        "scotland", "namibia", "nepal", "united states of america", "usa", "canada",
+        "oman", "united arab emirates", "hong kong", "papua new guinea", "uganda", "kenya",
+    }
+    t20i_nations = {t for t in lower_teams if t in known_nations and t != "india"}
+    if "T20I" in comp_codes and t20i_nations:
         if "SMAT" in comp_codes and lower_teams.intersection(INDIAN_DOMESTIC_TEAMS):
             return True, "India", "cricsheet_smat_domestic"
-        country = next(iter(sorted(t20i_other))).title()
+        country = next(iter(sorted(t20i_nations))).title()
         return False, country, "cricsheet_t20i_representation"
 
     # Played Syed Mushtaq Ali Trophy (Indian domestic only competition)
     if "SMAT" in comp_codes and lower_teams.intersection(INDIAN_DOMESTIC_TEAMS):
         return True, "India", "cricsheet_smat_domestic"
 
-    # Played non-India national franchise leagues ONLY and never SMAT/India
     return False, None, "insufficient_nationality_metadata"

@@ -209,7 +209,7 @@ def export_evaluation_csv(snapshot: EvaluationSnapshot) -> bytes:
     buf = io.StringIO()
     writer = csv.writer(buf)
     writer.writerow([
-        "Rank", "Team", "Code", "Total Score (/100)", "Confidence", "Legal XI",
+        "Rank", "Team", "Code", "Total Score (/100)", "Confidence", "Compliance Status", "Eligibility Warnings",
         "Top Order (/10)", "Middle Order (/10)", "Finishing (/10)",
         "PP Bowling (/10)", "Mid Bowling (/10)", "Death Bowling (/15)",
         "All-Rounders (/10)", "Recent Form (/10)", "Balance (/10)", "Bench/Impact (/5)",
@@ -221,8 +221,11 @@ def export_evaluation_csv(snapshot: EvaluationSnapshot) -> bytes:
     for te in sorted(snapshot.team_evaluations, key=lambda x: x.rank):
         cs = te.category_scores
         st = sim_map.get(te.team_id, {})
+        ts = te.tactical_summary or {}
+        comp_status = ts.get("compliance_status") or ("strict_legal" if te.is_legal_xi else "provisional_non_compliant")
+        warns = "; ".join(ts.get("eligibility_warnings") or [])
         writer.writerow([
-            te.rank, te.team_name, te.team_code, round(te.total_score, 2), round(te.confidence_score, 3), te.is_legal_xi,
+            te.rank, te.team_name, te.team_code, round(te.total_score, 2), round(te.confidence_score, 3), comp_status, warns,
             round(cs["top_order_batting"]["score"], 2), round(cs["middle_order_batting"]["score"], 2),
             round(cs["finishing_ability"]["score"], 2), round(cs["powerplay_bowling"]["score"], 2),
             round(cs["middle_overs_bowling"]["score"], 2), round(cs["death_bowling"]["score"], 2),
@@ -289,7 +292,7 @@ def export_evaluation_pdf(snapshot: EvaluationSnapshot) -> bytes:
     ]))
     story.append(t)
 
-    story.append(Paragraph("Optimal Legal Playing XIs", h2))
+    story.append(Paragraph("Playing XIs (Legal &amp; Provisional)", h2))
     for te in sorted(snapshot.team_evaluations, key=lambda x: x.rank):
         bal = te.playing_xis.get("balanced", {})
         names = ", ".join(
@@ -298,7 +301,9 @@ def export_evaluation_pdf(snapshot: EvaluationSnapshot) -> bytes:
         )
         imp = bal.get("best_impact_player")
         imp_txt = f" | Impact Player: {imp['official_name']}" if imp else ""
-        story.append(Paragraph(f"<b>#{te.rank} {te.team_name} ({te.total_score:.2f}/100):</b> {names}{imp_txt}", body))
+        warns = (te.tactical_summary or {}).get("eligibility_warnings") or []
+        badge = "" if te.is_legal_xi else f" <i>[PROVISIONAL — {'; '.join(warns)}]</i>"
+        story.append(Paragraph(f"<b>#{te.rank} {te.team_name} ({te.total_score:.2f}/100){badge}:</b> {names}{imp_txt}", body))
         story.append(Spacer(1, 4))
 
     story.append(Paragraph("Independent Verification Status", h2))

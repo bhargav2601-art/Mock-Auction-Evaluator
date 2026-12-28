@@ -86,18 +86,23 @@ export default function LeaderboardPage() {
                     #{t.rank}
                   </div>
                   <div className="min-w-0">
-                    <div className="font-semibold text-base flex items-center gap-2 truncate">
+                    <div className="font-semibold text-base flex flex-wrap items-center gap-2">
                       {t.team_name}
                       <span className="text-xs font-normal text-[var(--text-muted)]">({t.team_code})</span>
                       {t.is_legal_xi ? (
                         <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
                       ) : (
-                        <AlertTriangle className="h-3.5 w-3.5 text-rose-500 shrink-0" />
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-500 font-semibold">PROVISIONAL</span>
                       )}
                     </div>
                     <div className="text-xs text-[var(--text-muted)] mt-0.5 truncate">
                       Best: {t.tactical_summary.strengths.slice(0, 2).join(" · ")}
                     </div>
+                    {!t.is_legal_xi && (t.tactical_summary.eligibility_warnings || []).length > 0 && (
+                      <div className="text-[10px] text-amber-500 mt-0.5">
+                        {(t.tactical_summary.eligibility_warnings || []).join(" · ")}
+                      </div>
+                    )}
                   </div>
                 </div>
                 <div className="flex items-center gap-5 shrink-0">

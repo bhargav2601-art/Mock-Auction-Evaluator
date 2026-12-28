@@ -54,6 +54,7 @@ class SimpleAnalyseReq(BaseModel):
     auction_name: str = Field("Squad Evaluation", min_length=2, max_length=160)
     teams: list[SimpleTeamVerified] = Field(..., min_length=1)
     iterations: int = Field(5000, ge=200, le=20000)
+    evaluation_mode: str = Field("all_teams", pattern="^(all_teams|strict_ipl)$")
 
 
 def _split_entries(text: str) -> list[str]:
@@ -323,5 +324,5 @@ def analyse_simple_teams(req: SimpleAnalyseReq, bg: BackgroundTasks, db: Session
         }
         for t in req.teams
     ]
-    bg.add_task(run_whatsapp_evaluation_job, job_id, req.auction_name, payload, None, req.iterations)
+    bg.add_task(run_whatsapp_evaluation_job, job_id, req.auction_name, payload, None, req.iterations, req.evaluation_mode)
     return {"job_id": job_id, "status": "queued"}

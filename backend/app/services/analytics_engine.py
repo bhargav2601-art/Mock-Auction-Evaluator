@@ -89,10 +89,11 @@ def classify_role(career: Optional[PlayerCompetitionStat], is_wk: bool) -> tuple
     balls_per_match_bat = balls_f / matches
     balls_per_match_bowl = balls_b / matches
     # Strictly workload-rate based so 250-match veterans (e.g. Bumrah batting / Kohli bowling)
-    # are NEVER misclassified as All-Rounders due to cumulative career balls!
+    # are NEVER misclassified as All-Rounders due to cumulative career balls, while real
+    # batting all-rounders (e.g. Stoinis 9.5/m, Jacks 8.3/m, Dube 6.0/m) are recognized!
     is_regular_batter = (balls_per_match_bat >= 9.0 and balls_f >= 50)
-    is_regular_bowler = (balls_per_match_bowl >= 10.5 and balls_b >= 60)
-    is_part_time_bowler = (balls_per_match_bowl >= 4.5 and balls_b >= 36)
+    is_regular_bowler = (balls_per_match_bowl >= 9.0 and balls_b >= 60)
+    is_part_time_bowler = (balls_per_match_bowl >= 4.5 and balls_b >= 60)
 
     # Check death/pp share for secondary role
     death_share = (career.death_bowl_balls / balls_b) if balls_b > 0 else 0.0

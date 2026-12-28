@@ -137,7 +137,12 @@ export default function SimulatorPage() {
           <tbody className="divide-y divide-[var(--border)]">
             {sim.teams.map((t) => (
               <tr key={t.team_code}>
-                <td className="py-2.5 pr-2 font-semibold">{t.team_name} ({t.team_code})</td>
+                <td className="py-2.5 pr-2 font-semibold">
+                  {t.team_name} ({t.team_code})
+                  {t.is_legal_xi === false && (
+                    <span className="ml-1.5 text-[9px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-500 font-bold">PROVISIONAL</span>
+                  )}
+                </td>
                 <td className="py-2.5 px-2 text-right tabular-nums">{t.rating_100.toFixed(2)}</td>
                 <td className="py-2.5 px-2 text-right tabular-nums font-bold text-emerald-500">{t.win_probability_pct.toFixed(1)}%</td>
                 <td className="py-2.5 px-2 text-right tabular-nums text-[var(--text-muted)]">{t.win_prob_ci_95[0].toFixed(1)}–{t.win_prob_ci_95[1].toFixed(1)}%</td>

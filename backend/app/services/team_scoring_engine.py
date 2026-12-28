@@ -53,9 +53,12 @@ def evaluate_team_from_xi(
     bench = balanced_xi_res.get("bench", [])
     best_imp = balanced_xi_res.get("best_impact_player")
     is_legal = bool(balanced_xi_res.get("is_legal", False))
+    compliance_status = balanced_xi_res.get("compliance_status") or ("strict_legal" if is_legal else "non_compliant_excluded")
+    eligibility_warnings = list(balanced_xi_res.get("eligibility_warnings") or balanced_xi_res.get("violated_constraints") or [])
+    is_provisional = (compliance_status == "provisional_non_compliant" and len(xi) > 0)
 
-    if not is_legal or len(xi) < 11:
-        # Penalized partial evaluation with full transparency
+    if (not is_legal and not is_provisional) or len(xi) == 0:
+        # Strict mode excluded team OR genuinely zero-player insufficient data
         cats = {}
         for key, label, max_pts in TEAM_CATEGORIES:
             cats[key] = {
@@ -66,9 +69,9 @@ def evaluate_team_from_xi(
                 "players": [],
                 "supporting_stats": {},
                 "strengths": [],
-                "limitations": balanced_xi_res.get("violated_constraints", ["Illegal or incomplete XI"]),
+                "limitations": eligibility_warnings or ["Illegal or incomplete XI"],
                 "confidence": 0.0,
-                "explanation": f"Cannot award full {label} score because no legal Playing XI could be formed.",
+                "explanation": f"Cannot award {label} score: {'; '.join(eligibility_warnings) if eligibility_warnings else 'no evaluable XI available'}.",
             }
         return {
             "total_score": 0.0,
@@ -76,9 +79,11 @@ def evaluate_team_from_xi(
             "is_legal_xi": False,
             "category_scores": cats,
             "tactical_summary": {
+                "compliance_status": compliance_status,
+                "eligibility_warnings": eligibility_warnings,
                 "strengths": [],
-                "weaknesses": balanced_xi_res.get("violated_constraints", ["Illegal squad"]),
-                "verdict_note": "Squad failed IPL legality constraints.",
+                "weaknesses": eligibility_warnings or ["Illegal squad"],
+                "verdict_note": "Squad excluded under strict IPL-compliant mode." if compliance_status == "non_compliant_excluded" else "Insufficient verified player data to evaluate squad.",
             },
         }
 
@@ -108,11 +113,13 @@ def evaluate_team_from_xi(
         fin_vals.append(br)
     fin_score = round(_avg(fin_vals) * 10.0, 4)
 
-    # Genuine bowlers in XI (workload-rate based to exclude rare part-time batters)
+    # Genuine bowlers in XI (workload-rate based; recognizes Stoinis/Jacks/Dube while excluding occasional batters)
     bowlers = [
         p for p in xi
-        if p.get("primary_role") in ("Bowler", "All-Rounder")
-        or (float(p.get("career_balls_bowled") or 0) / max(1, int(p.get("total_t20_matches") or 1)) >= 10.0
+        if p.get("primary_role") in ("Bowler", "All-Rounder", "Batting All-Rounder")
+        or (float(p.get("career_balls_bowled") or 0) >= 120
+            and float(p.get("career_balls_bowled") or 0) / max(1, int(p.get("total_t20_matches") or 1)) >= 5.5)
+        or (float(p.get("career_balls_bowled") or 0) / max(1, int(p.get("total_t20_matches") or 1)) >= 9.0
             and float(p.get("career_balls_bowled") or 0) >= 60)
     ]
 
@@ -304,11 +311,18 @@ def evaluate_team_from_xi(
     return {
         "total_score": total_score,
         "confidence_score": xi_conf,
-        "is_legal_xi": True,
+        "is_legal_xi": is_legal,
         "category_scores": cat_scores,
         "tactical_summary": {
+            "compliance_status": compliance_status,
+            "eligibility_warnings": eligibility_warnings,
             "strengths": strengths_summary,
             "weaknesses": weaknesses_summary,
-            "verdict_note": f"Total {total_score:.2f}/100 built on {n_bowlers} bowling options, {n_os} overseas starters, and Impact Player {best_imp['official_name'] if best_imp else 'N/A'}.",
+            "verdict_note": (
+                f"PROVISIONAL {total_score:.2f}/100 ({len(xi)} players, {n_bowlers} bowling options, {n_os} overseas). "
+                f"Strict IPL warnings: {'; '.join(eligibility_warnings)}."
+                if is_provisional
+                else f"Total {total_score:.2f}/100 built on {n_bowlers} bowling options, {n_os} overseas starters, and Impact Player {best_imp['official_name'] if best_imp else 'N/A'}."
+            ),
         },
     }

@@ -46,6 +46,7 @@ class UpdateSquadMemberReq(BaseModel):
 
 class FinalizeReq(BaseModel):
     iterations: int = Field(5000, ge=200, le=20000)
+    evaluation_mode: str = Field("all_teams", pattern="^(all_teams|strict_ipl)$")
 
 
 def _serialize_session(s: AuctionSession, db: Session) -> dict:
@@ -356,7 +357,9 @@ async def import_squad(
 @router.post("/{session_id}/finalize")
 def finalize_auction(session_id: int, req: FinalizeReq = FinalizeReq(), db: Session = Depends(get_db)):
     try:
-        snap = finalize_and_evaluate_session(db, session_id=session_id, iterations=req.iterations)
+        snap = finalize_and_evaluate_session(
+            db, session_id=session_id, iterations=req.iterations, evaluation_mode=req.evaluation_mode
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     cache.invalidate_prefix("overview:")

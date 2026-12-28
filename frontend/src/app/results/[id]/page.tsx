@@ -132,7 +132,12 @@ export default function CleanResultsPage() {
       if (sm) {
         ctx.fillStyle = "#38bdf8";
         ctx.font = "600 17px system-ui, sans-serif";
-        ctx.fillText(`${sm.win_probability_pct.toFixed(1)}% win`, width - 310, y + 35);
+        ctx.fillText(`Win ${sm.win_probability_pct.toFixed(1)}% · PO ${sm.playoff_probability_pct.toFixed(1)}%`, width - 385, y + 35);
+      }
+      if (!t.is_legal_xi) {
+        ctx.fillStyle = "#f59e0b";
+        ctx.font = "bold 12px system-ui, sans-serif";
+        ctx.fillText("PROVISIONAL", width - 510, y + 34);
       }
       ctx.textAlign = "right";
       ctx.fillStyle = idx === 0 ? "#34d399" : "#f8fafc";
@@ -242,23 +247,36 @@ export default function CleanResultsPage() {
         <div className="divide-y divide-[var(--border)] text-sm">
           {data.teams.map((t) => {
             const sm = data.simulation_results?.teams.find((s) => s.team_id === t.team_id);
+            const warns = t.tactical_summary.eligibility_warnings || [];
             return (
-              <div key={t.team_id} className="py-3 flex items-center justify-between gap-4">
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className="w-7 text-sm font-bold text-[var(--text-muted)] tabular-nums">#{t.rank}</span>
+              <div key={t.team_id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4">
+                <div className="flex items-start gap-3 min-w-0">
+                  <span className="w-7 text-sm font-bold text-[var(--text-muted)] tabular-nums shrink-0 mt-0.5">#{t.rank}</span>
                   <div className="min-w-0">
-                    <div className="font-semibold truncate">{t.team_name}</div>
-                    <div className="text-[11px] text-[var(--text-muted)] truncate">
-                      {t.tactical_summary.strengths[0]}
+                    <div className="font-semibold flex flex-wrap items-center gap-2">
+                      <span>{t.team_name}</span>
+                      {t.is_legal_xi ? (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-500 font-semibold">IPL LEGAL</span>
+                      ) : (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-500 font-semibold">PROVISIONAL</span>
+                      )}
                     </div>
+                    <div className="text-[11px] text-[var(--text-muted)] truncate">
+                      {t.tactical_summary.strengths[0] || t.tactical_summary.verdict_note}
+                    </div>
+                    {warns.length > 0 && (
+                      <div className="text-[10px] text-amber-500 mt-0.5">{warns.join(" · ")}</div>
+                    )}
                   </div>
                 </div>
-                <div className="flex items-center gap-5 shrink-0 text-right">
-                  {sm && (
-                    <div className="hidden sm:block">
-                      <div className="text-xs font-semibold text-sky-400 tabular-nums">{sm.win_probability_pct.toFixed(1)}% win</div>
+                <div className="flex items-center gap-5 shrink-0 text-right pl-10 sm:pl-0">
+                  {sm ? (
+                    <div>
+                      <div className="text-xs font-semibold text-sky-400 tabular-nums">{sm.win_probability_pct.toFixed(1)}% win · {sm.playoff_probability_pct.toFixed(1)}% PO</div>
                       <div className="text-[10px] text-[var(--text-muted)] tabular-nums">CI {sm.win_prob_ci_95[0]}–{sm.win_prob_ci_95[1]}%</div>
                     </div>
+                  ) : (
+                    <div className="text-[11px] text-[var(--text-muted)]">Excluded (strict mode)</div>
                   )}
                   <div className="text-xl font-bold tabular-nums text-emerald-500">{t.total_score.toFixed(2)}</div>
                 </div>
@@ -328,11 +346,18 @@ export default function CleanResultsPage() {
               </button>
             ))}
           </div>
-          {xiBal?.is_legal ? (
-            <CricketField players={xiBal.playing_xi} captainId={xiBal.captain?.id} wkId={xiBal.wicketkeeper?.id} impactPlayer={xiBal.best_impact_player} />
+          {xiBal && xiBal.playing_xi.length > 0 ? (
+            <div className="space-y-3">
+              {!xiBal.is_legal && xiBal.violated_constraints.length > 0 && (
+                <div className="p-3 rounded-xl border border-amber-500/35 bg-amber-500/10 text-xs text-amber-500">
+                  <strong>Provisional XI — Strict IPL warnings:</strong> {xiBal.violated_constraints.join(" · ")}
+                </div>
+              )}
+              <CricketField players={xiBal.playing_xi} captainId={xiBal.captain?.id} wkId={xiBal.wicketkeeper?.id} impactPlayer={xiBal.best_impact_player} />
+            </div>
           ) : (
             <div className="p-4 rounded-xl border border-rose-500/30 bg-rose-500/10 text-xs text-rose-400">
-              No legal XI possible: {(xiBal?.violated_constraints || []).join(" ")}
+              No XI available: {(xiBal?.violated_constraints || []).join(" ")}
             </div>
           )}
         </div>

@@ -38,6 +38,7 @@ def run_whatsapp_evaluation_job(
     teams_payload: list[dict[str, Any]],
     rules: Optional[dict[str, Any]] = None,
     iterations: int = 5000,
+    evaluation_mode: str = "all_teams",
 ) -> None:
     """
     Real background worker executing verified research checks, player analytics lookup,
@@ -162,7 +163,7 @@ def run_whatsapp_evaluation_job(
         job.message = "Calculating team scores & independently verifying results…"
         db.commit()
 
-        snap = finalize_and_evaluate_session(db, session_id=sess.id, iterations=iterations)
+        snap = finalize_and_evaluate_session(db, session_id=sess.id, iterations=iterations, evaluation_mode=evaluation_mode)
 
         job.status = "completed"
         job.progress = 100.0
@@ -306,8 +307,9 @@ def build_comprehensive_results_payload(db: Session, snapshot_id: int) -> dict[s
     wa_lines.append("*📊 STANDINGS*")
     for te in teams:
         sm = sim_map.get(te.team_id)
-        wp = f" | Win {sm['win_probability_pct']:.1f}%" if sm else ""
-        wa_lines.append(f"{te.rank}. *{te.team_name}* — {te.total_score:.2f}/100{wp}")
+        wp = f" | Win {sm['win_probability_pct']:.1f}%" if sm else " | Not simulated"
+        tag = "" if te.is_legal_xi else " [Provisional]"
+        wa_lines.append(f"{te.rank}. *{te.team_name}*{tag} — {te.total_score:.2f}/100{wp}")
     wa_lines.extend([
         "",
         "*⭐ AWARDS*",
@@ -395,7 +397,7 @@ def export_results_xlsx(db: Session, snapshot_id: int) -> bytes:
     header_font = Font(color="FFFFFF", bold=True)
 
     headers = [
-        "Rank", "Team", "Code", "Score (/100)", "Confidence", "Legal XI",
+        "Rank", "Team", "Code", "Score (/100)", "Confidence", "Compliance", "Eligibility Warnings",
         "Top Order (10)", "Middle Order (10)", "Finishing (10)",
         "PP Bowl (10)", "Mid Bowl (10)", "Death Bowl (15)",
         "All-Rounders (10)", "Recent Form (10)", "Balance (10)", "Bench/Impact (5)",
@@ -410,8 +412,11 @@ def export_results_xlsx(db: Session, snapshot_id: int) -> bytes:
     for te in sorted(snap.team_evaluations, key=lambda x: x.rank):
         cs = te.category_scores
         st = sim_map.get(te.team_id, {})
+        ts = te.tactical_summary or {}
+        comp_status = ts.get("compliance_status") or ("strict_legal" if te.is_legal_xi else "provisional_non_compliant")
+        warns = "; ".join(ts.get("eligibility_warnings") or [])
         ws.append([
-            te.rank, te.team_name, te.team_code, round(te.total_score, 2), round(te.confidence_score, 3), te.is_legal_xi,
+            te.rank, te.team_name, te.team_code, round(te.total_score, 2), round(te.confidence_score, 3), comp_status, warns,
             round(cs["top_order_batting"]["score"], 2), round(cs["middle_order_batting"]["score"], 2),
             round(cs["finishing_ability"]["score"], 2), round(cs["powerplay_bowling"]["score"], 2),
             round(cs["middle_overs_bowling"]["score"], 2), round(cs["death_bowling"]["score"], 2),

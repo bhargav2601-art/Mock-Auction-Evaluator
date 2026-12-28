@@ -100,11 +100,17 @@ def finalize_and_evaluate_session(
     db: Session,
     session_id: int,
     iterations: int = 5000,
+    evaluation_mode: str = "all_teams",
 ) -> EvaluationSnapshot:
     """
     Freeze squads, rules, and statistical cutoff; optimize all 7 tactical Playing XIs per team
     using Google OR-Tools; evaluate on fixed 100-pt rubric; score 10 pitch conditions; run
     Monte Carlo simulations; execute independent verification & tie-breakers; persist snapshot.
+
+    evaluation_mode:
+      - "all_teams" (default): Evaluates and simulates EVERY evaluable squad using a clearly
+        flagged provisional best-available XI when strict IPL legality cannot be achieved.
+      - "strict_ipl": Excludes non-compliant squads from strict standings and tournament odds.
     """
     settings = get_settings()
     sess = db.get(AuctionSession, session_id)
@@ -113,6 +119,9 @@ def finalize_and_evaluate_session(
     if len(sess.teams) < 1:
         raise ValueError("Cannot evaluate an auction session with zero teams")
 
+    eff_mode = "strict_ipl" if evaluation_mode == "strict_ipl" else "all_teams"
+    strict_mode = (eff_mode == "strict_ipl")
+
     rules = {
         "overseas_xi_limit": settings.default_overseas_xi_limit,
         "overseas_squad_limit": settings.default_overseas_squad_limit,
@@ -120,8 +129,10 @@ def finalize_and_evaluate_session(
         "max_squad_size": settings.default_max_squad_size,
         "min_bowling_options": settings.default_min_bowling_options,
         "require_wicketkeeper": True,
+        "evaluation_mode": eff_mode,
         **(sess.rules or {}),
     }
+    rules["evaluation_mode"] = eff_mode
 
     # Latest statistical cutoff from data sources
     latest_src = db.query(DataSource).order_by(DataSource.statistical_cutoff_date.desc()).first()
@@ -159,7 +170,7 @@ def finalize_and_evaluate_session(
                 stat_map.get((p.id, "career_t20")),
                 stat_map.get((p.id, "ipl_last3")),
             ))
-        playing_xis = generate_all_tactical_xis(squad_dicts, rules=rules)
+        playing_xis = generate_all_tactical_xis(squad_dicts, rules=rules, strict_mode=strict_mode)
         scored = evaluate_team_from_xi(playing_xis["balanced"], squad_dicts)
         pitch_ratings = evaluate_team_pitches(scored["category_scores"], playing_xis)
 
@@ -220,12 +231,30 @@ def finalize_and_evaluate_session(
                 for r, t in enumerate(ranked_c, start=1)
             ]
 
-    # Monte Carlo tournament simulation on legal squads
-    legal_teams = [t for t in team_results if t["is_legal_xi"]]
+    # Monte Carlo tournament simulation:
+    # - In "all_teams" mode (default), include EVERY evaluable team (strict-legal + provisional).
+    # - In "strict_ipl" mode, simulate ONLY strictly IPL-compliant teams.
+    if strict_mode:
+        sim_teams = [t for t in team_results if t["is_legal_xi"]]
+    else:
+        sim_teams = [
+            t for t in team_results
+            if t["total_score"] > 0 and t["tactical_summary"].get("compliance_status") != "insufficient_data"
+        ]
     sim_res = None
-    if len(legal_teams) >= 2:
+    if len(sim_teams) >= 2:
         sim_res = simulate_tournament(
-            [{"team_id": t["team_id"], "team_name": t["team_name"], "team_code": t["team_code"], "score": t["total_score"]} for t in legal_teams],
+            [
+                {
+                    "team_id": t["team_id"],
+                    "team_name": t["team_name"],
+                    "team_code": t["team_code"],
+                    "score": t["total_score"],
+                    "is_legal_xi": t["is_legal_xi"],
+                    "compliance_status": t["tactical_summary"].get("compliance_status", "strict_legal"),
+                }
+                for t in sim_teams
+            ],
             iterations=iterations,
         )
 

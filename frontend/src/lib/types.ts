@@ -166,7 +166,9 @@ export interface XIPlayer {
 export interface PlayingXIResult {
   mode: string;
   is_legal: boolean;
+  compliance_status?: string;
   violated_constraints: string[];
+  eligibility_warnings?: string[];
   playing_xi: XIPlayer[];
   impact_player_options: XIPlayer[];
   best_impact_player: XIPlayer | null;
@@ -220,7 +222,13 @@ export interface TeamEval {
   category_scores: Record<string, CategoryScore>;
   playing_xis: Record<string, PlayingXIResult>;
   pitch_ratings: Record<string, PitchRating>;
-  tactical_summary: { strengths: string[]; weaknesses: string[]; verdict_note: string };
+  tactical_summary: {
+    compliance_status?: string;
+    eligibility_warnings?: string[];
+    strengths: string[];
+    weaknesses: string[];
+    verdict_note: string;
+  };
   frozen_squad_players: XIPlayer[];
 }
 
@@ -228,6 +236,8 @@ export interface SimTeam {
   team_id: number;
   team_name: string;
   team_code: string;
+  is_legal_xi?: boolean;
+  compliance_status?: string;
   rating_100: number;
   win_probability_pct: number;
   win_prob_ci_95: [number, number];

@@ -117,7 +117,7 @@ def test_xi_optimizer_flags_too_many_overseas():
     squad = [_mock_player(i, f"OS {i}", "All-Rounder", True, i == 1, 8.0, "middle_order", 200) for i in range(1, 13)]
     res = optimize_playing_xi(squad, rules={"overseas_xi_limit": 4})
     assert res["is_legal"] is False
-    assert any("indian" in v.lower() for v in res["violated_constraints"])
+    assert any("non-overseas" in v.lower() or "indian" in v.lower() for v in res["violated_constraints"])
 
 
 def test_identical_squads_and_name_invariance():

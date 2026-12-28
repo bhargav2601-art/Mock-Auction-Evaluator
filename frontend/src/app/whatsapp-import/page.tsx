@@ -139,6 +139,7 @@ export default function WhatsAppImportPage() {
   const [parseSummary, setParseSummary] = useState<Record<string, number> | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [evalMode, setEvalMode] = useState<"all_teams" | "strict_ipl">("all_teams");
 
   // Manual search overlay for unrecognized/editing players
   const [editingEntry, setEditingEntry] = useState<{ teamIdx: number; entryId: string } | null>(null);
@@ -257,6 +258,7 @@ export default function WhatsAppImportPage() {
       const payload = {
         auction_name: auctionName.trim() || "WhatsApp Mock Auction",
         iterations: 5000,
+        evaluation_mode: evalMode,
         teams: teams.map((t) => ({
           owner_name: t.owner_name,
           team_name: t.team_name,
@@ -424,7 +426,16 @@ export default function WhatsAppImportPage() {
                 <span className="text-emerald-500 font-semibold">✓ All players verified!</span>
               )}
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={evalMode}
+                onChange={(e) => setEvalMode(e.target.value as "all_teams" | "strict_ipl")}
+                aria-label="Evaluation mode"
+                className="px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] text-xs font-medium"
+              >
+                <option value="all_teams">All-Team Mode (Default)</option>
+                <option value="strict_ipl">Strict IPL Rules Only</option>
+              </select>
               <button onClick={() => setStep("paste")} className="px-3 py-2 rounded-lg border border-[var(--border)] text-xs font-medium hover:bg-[var(--surface-muted)]">
                 ← Edit Raw Chat
               </button>

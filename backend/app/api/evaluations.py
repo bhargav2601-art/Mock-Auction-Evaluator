@@ -82,11 +82,29 @@ def rerun_simulation(snapshot_id: int, req: ResimulateReq, db: Session = Depends
     snap = db.get(EvaluationSnapshot, snapshot_id)
     if not snap:
         raise HTTPException(status_code=404, detail="Evaluation snapshot not found")
-    legal = [t for t in snap.team_evaluations if t.is_legal_xi]
-    if len(legal) < 2:
-        raise HTTPException(status_code=400, detail="At least 2 legal squads are required to run tournament simulation.")
+    # Default to all evaluable teams (matching all_teams mode); only exclude non-compliant teams when snapshot is strict_ipl
+    strict_mode = (snap.frozen_rules or {}).get("evaluation_mode") == "strict_ipl"
+    if strict_mode:
+        sim_candidates = [t for t in snap.team_evaluations if t.is_legal_xi]
+    else:
+        sim_candidates = [
+            t for t in snap.team_evaluations
+            if t.total_score > 0 and (t.tactical_summary or {}).get("compliance_status") != "insufficient_data"
+        ]
+    if len(sim_candidates) < 2:
+        raise HTTPException(status_code=400, detail="At least 2 evaluable squads are required to run tournament simulation.")
     res = simulate_tournament(
-        [{"team_id": t.team_id, "team_name": t.team_name, "team_code": t.team_code, "score": t.total_score} for t in legal],
+        [
+            {
+                "team_id": t.team_id,
+                "team_name": t.team_name,
+                "team_code": t.team_code,
+                "score": t.total_score,
+                "is_legal_xi": t.is_legal_xi,
+                "compliance_status": (t.tactical_summary or {}).get("compliance_status", "strict_legal"),
+            }
+            for t in sim_candidates
+        ],
         iterations=req.iterations,
         matches_per_pair=req.matches_per_pair,
         rating_spread=req.rating_spread,

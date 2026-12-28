@@ -144,6 +144,7 @@ export default function SimpleAnalyserHomePage() {
   const [cbUrl, setCbUrl] = useState("");
   const [cbLoading, setCbLoading] = useState(false);
   const [cbNote, setCbNote] = useState<string | null>(null);
+  const [evalMode, setEvalMode] = useState<"all_teams" | "strict_ipl">("all_teams");
 
   // Real progress polling state
   const [jobState, setJobState] = useState<{ progress: number; message: string; summary: Record<string, number | string> } | null>(null);
@@ -290,6 +291,7 @@ export default function SimpleAnalyserHomePage() {
           body: JSON.stringify({
             auction_name: title || "IPL Squad Comparison",
             iterations: 5000,
+            evaluation_mode: evalMode,
             teams: verifiedTeams.map((t) => ({
               team_name: t.team_name,
               short_code: t.short_code,
@@ -503,7 +505,16 @@ export default function SimpleAnalyserHomePage() {
                   : "Every player is verified! Click Analyse All Teams to compute rankings."}
               </p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={evalMode}
+                onChange={(e) => setEvalMode(e.target.value as "all_teams" | "strict_ipl")}
+                aria-label="Evaluation mode"
+                className="px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-xs font-medium"
+              >
+                <option value="all_teams">All-Team Mode (Default)</option>
+                <option value="strict_ipl">Strict IPL Rules Only</option>
+              </select>
               <button
                 onClick={() => setStep(1)}
                 className="px-3.5 py-2 rounded-xl border border-[var(--border)] text-xs font-medium hover:bg-[var(--surface-muted)]"

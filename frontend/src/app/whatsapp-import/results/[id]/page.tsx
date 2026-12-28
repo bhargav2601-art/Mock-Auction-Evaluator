@@ -276,6 +276,9 @@ export default function WhatsAppResultsPage() {
                   <td className="py-2.5 px-2 font-semibold whitespace-nowrap">
                     <span className="inline-block h-2 w-2 rounded-full mr-1.5" style={{ backgroundColor: TEAM_COLOR_MAP[t.team_code] || "#10b981" }} />
                     {t.team_name}
+                    {!t.is_legal_xi && (
+                      <span className="ml-1.5 text-[9px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-500 font-bold">PROV</span>
+                    )}
                   </td>
                   <td className="py-2.5 px-2 text-right font-bold tabular-nums text-emerald-500">{t.total_score.toFixed(2)}</td>
                   <td className="py-2.5 px-1 text-right tabular-nums">{cs.top_order_batting.score.toFixed(1)}</td>
@@ -289,7 +292,7 @@ export default function WhatsAppResultsPage() {
                   <td className="py-2.5 px-1 text-right tabular-nums">{cs.team_balance_flexibility.score.toFixed(1)}</td>
                   <td className="py-2.5 px-1 text-right tabular-nums">{cs.bench_impact_player.score.toFixed(1)}</td>
                   <td className="py-2.5 pl-2 text-right tabular-nums whitespace-nowrap">
-                    {sm ? `${sm.win_probability_pct.toFixed(1)}% (${sm.win_prob_ci_95[0]}–${sm.win_prob_ci_95[1]})` : "—"}
+                    {sm ? `${sm.win_probability_pct.toFixed(1)}% · PO ${sm.playoff_probability_pct.toFixed(1)}%` : "Excluded"}
                   </td>
                 </tr>
               );

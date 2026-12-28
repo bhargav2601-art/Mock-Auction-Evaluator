@@ -324,6 +324,8 @@ def simulate_tournament(
             "team_id": t["team_id"],
             "team_name": t["team_name"],
             "team_code": t["team_code"],
+            "is_legal_xi": t.get("is_legal_xi", True),
+            "compliance_status": t.get("compliance_status", "strict_legal"),
             "rating_100": round(float(t["score"]), 2),
             "win_probability_pct": rounded_champ[i],
             "win_probability_raw": round(p_c, 6),
