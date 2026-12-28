@@ -10,7 +10,7 @@ from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
 
-from app.api import auctions, evaluations, health, players, research, simple, whatsapp
+from app.api import auctions, evaluations, health, insights, players, research, simple, whatsapp
 from app.config import get_settings
 from app.database import init_db
 from app.logging_config import configure_logging
@@ -95,3 +95,4 @@ app.include_router(evaluations.router)
 app.include_router(research.router)
 app.include_router(whatsapp.router)
 app.include_router(simple.router)
+app.include_router(insights.router)

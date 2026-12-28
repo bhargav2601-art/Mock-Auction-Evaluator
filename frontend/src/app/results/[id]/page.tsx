@@ -177,6 +177,9 @@ export default function CleanResultsPage() {
           <ArrowLeft className="h-3.5 w-3.5" /> Analyse Another Set of Squads
         </Link>
         <div className="flex flex-wrap gap-1.5">
+          <Link href={`/insights?snapshot=${data.snapshot_id}`} className="px-3 py-1.5 rounded-lg border border-emerald-500/40 text-emerald-500 hover:bg-emerald-500/10 text-xs font-medium inline-flex items-center gap-1">
+            Deep Insights
+          </Link>
           <button onClick={() => copy(data.whatsapp_share_text, "wa")} className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium inline-flex items-center gap-1">
             {copied === "wa" ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
             {copied === "wa" ? "Copied" : "Copy Summary"}

@@ -45,6 +45,7 @@ def get_db() -> Generator[Session, None, None]:
 
 
 def init_db() -> None:
-    # Ensure all models are imported before creating metadata
+    # Ensure all models (including supplementary analytics extensions) are imported before creating metadata
     import app.models  # noqa: F401
+    import app.models.analytics_ext  # noqa: F401
     Base.metadata.create_all(bind=engine)
