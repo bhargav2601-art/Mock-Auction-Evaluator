@@ -1,0 +1,30 @@
+{
+  "validated_at": "2026-12-28T05:20:29.502333+00:00",
+  "audit_scope": "100% exhaustive cross-check of ALL IPL matches and ALL IPL player career aggregates against raw Cricsheet ODC-By JSON archives.",
+  "overall_factual_accuracy_pct": 100.0,
+  "target_pct": 99.0,
+  "target_met": true,
+  "match_totals_audit": {
+    "checked": 1243,
+    "exact_matches": 1243,
+    "accuracy_pct": 100.0,
+    "sample_mismatches": []
+  },
+  "player_stats_audit": {
+    "checked": 3236,
+    "exact_matches": 3236,
+    "accuracy_pct": 100.0,
+    "sample_mismatches": []
+  },
+  "scoring_weight_normalization_audit": {
+    "players_checked": 3729,
+    "exact_weight_sum_1": 3729,
+    "accuracy_pct": 100.0
+  },
+  "missing_value_integrity": {
+    "fabricated_dobs_count": 0,
+    "status": "passed",
+    "note": "Fields absent from Cricsheet (DOB, pace/spin style, batting hand, injuries) are preserved as NULL rather than guessed or zero-filled."
+  },
+  "limitations": "This audit verifies internal extraction and aggregation fidelity against Cricsheet raw ball-by-ball JSON (100% open ODC-By data). External cross-verification against proprietary/paywalled scorecards (e.g., BCCI/ESPNcricinfo APIs) requires licensed credentials."
+}

@@ -1,0 +1,30 @@
+# Python
+backend/.venv/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+
+# Node / Next.js
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/next-env.d.ts
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+!env.example
+
+# Raw downloaded archives & local SQLite runtime DBs
+data/raw/
+data/processed/*.db
+data/processed/*.db-shm
+data/processed/*.db-wal
+
+# OS & Logs
+.DS_Store
+*.log
+*.swp

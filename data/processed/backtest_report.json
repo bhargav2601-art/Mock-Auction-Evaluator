@@ -1,0 +1,73 @@
+{
+  "status": "completed",
+  "competition": "IPL",
+  "total_matches": 1195,
+  "split": {
+    "train_seasons": [
+      "2007/08",
+      "2009",
+      "2009/10",
+      "2011",
+      "2012",
+      "2013",
+      "2014",
+      "2015",
+      "2016",
+      "2017",
+      "2018",
+      "2019"
+    ],
+    "val_seasons": [
+      "2020/21",
+      "2021",
+      "2022"
+    ],
+    "test_seasons": [
+      "2023",
+      "2024",
+      "2025",
+      "2026"
+    ],
+    "train_matches": 724,
+    "val_matches": 189,
+    "test_matches": 282
+  },
+  "models": [
+    {
+      "model": "Naive Baseline (50%)",
+      "description": "Uninformed coin-flip baseline for reference.",
+      "log_loss": 0.6931,
+      "brier_score": 0.25,
+      "ece_calibration_error": 0.0284,
+      "accuracy": 0.4716
+    },
+    {
+      "model": "Dynamic Elo Rating",
+      "description": "Online causal Elo (K=20, 20% inter-season mean reversion).",
+      "log_loss": 0.7013,
+      "brier_score": 0.2539,
+      "ece_calibration_error": 0.0498,
+      "accuracy": 0.5035
+    },
+    {
+      "model": "Bradley-Terry / Logistic",
+      "description": "Regularized logistic model on Elo diff, 8-match causal form, toss & chase.",
+      "log_loss": 0.6951,
+      "brier_score": 0.2509,
+      "ece_calibration_error": 0.033,
+      "accuracy": 0.5071
+    },
+    {
+      "model": "XGBoost (Regularized)",
+      "description": "Shallow gradient-boosted trees (depth=2, L2=5.0) trained on prior seasons.",
+      "log_loss": 0.691,
+      "brier_score": 0.2489,
+      "ece_calibration_error": 0.0402,
+      "accuracy": 0.5567
+    }
+  ],
+  "selected_model": "XGBoost (Regularized)",
+  "selection_rationale": "Selected 'XGBoost (Regularized)' because it achieved the lowest out-of-sample Log Loss (0.6910) and Brier Score (0.2489) on held-out seasons 2023, 2024, 2025, 2026.",
+  "leakage_control": "All ratings and rolling form features are computed strictly causally before match outcomes; splits are chronological by season.",
+  "calibrated_rating_scale": 0.236
+}
