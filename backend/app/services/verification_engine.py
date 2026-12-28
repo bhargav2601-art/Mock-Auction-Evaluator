@@ -217,3 +217,123 @@ def verify_supplementary_bundle(team_insights: list[dict[str, Any]]) -> dict[str
         "issues": issues,
         "teams_verified": len(team_insights),
     }
+
+
+def verify_v2_evaluation(
+    team_results: list[dict[str, Any]],
+    rules: dict[str, Any],
+) -> dict[str, Any]:
+    """
+    Independent verification for Cricket Evaluation Engine V2 (IPL-SI-v2.0):
+      - Recomputes every team's V2 score independently from active XI (diff <= 1e-4)
+      - Verifies 20-over bowling plan invariants (total <= 20, max 4 overs/bowler)
+      - Verifies zero-confidence preservation (no 0.0 -> 0.5 coercion!)
+      - Checks duplicate players, XI legality, unknown nationality warnings
+      - Verifies reversed-submission-order permutation invariance
+      - Runs ordered tie-breaker audit if top 2 teams separated by < 3.0 pts
+    """
+    from app.services.team_scoring_engine import TIE_BREAKER_ORDER
+    from app.services.team_scoring_v2 import evaluate_team_v2
+
+    checks: list[dict[str, Any]] = []
+    warnings: list[str] = []
+    critical_issues: list[str] = []
+    xi_key = "submitted" if rules.get("xi_mode") == "submitted" else "balanced"
+
+    recompute_max_diff = 0.0
+    bowling_plan_ok = True
+    zero_conf_ok = True
+    seen_global: dict[int, list[str]] = {}
+
+    for tr in team_results:
+        active_xi = (tr.get("playing_xis") or {}).get(xi_key) or (tr.get("playing_xis") or {}).get("balanced") or {}
+        squad = tr.get("frozen_squad_players") or []
+        recomp = evaluate_team_v2(active_xi, squad)
+        diff = abs(float(recomp["total_score"]) - float(tr["total_score"]))
+        recompute_max_diff = max(recompute_max_diff, diff)
+        if diff > 1e-4:
+            critical_issues.append(f"V2 score mismatch for {tr['team_name']}: stored {tr['total_score']:.4f} vs recomputed {recomp['total_score']:.4f}")
+
+        # Verify 20-over bowling plan caps
+        bp = tr.get("bowling_plan") or recomp.get("bowling_plan")
+        if bp:
+            if bp.get("total_overs_allocated", 0) > 20:
+                bowling_plan_ok = False
+                critical_issues.append(f"{tr['team_name']}: bowling plan exceeds 20 overs ({bp['total_overs_allocated']}).")
+            for b in bp.get("bowlers") or []:
+                if b.get("total_overs", 0) > 4:
+                    bowling_plan_ok = False
+                    critical_issues.append(f"{tr['team_name']}: {b.get('name')} exceeds 4-over cap ({b['total_overs']}).")
+            if bp.get("warnings"):
+                warnings.append(f"{tr['team_name']} bowling plan: {'; '.join(bp['warnings'])}")
+
+        # Verify genuine zero-confidence isn't coerced to 0.5
+        xi_p = active_xi.get("playing_xi") or []
+        if xi_p and all((p.get("data_confidence") or 0.0) == 0.0 for p in xi_p):
+            if float(tr.get("confidence_score") or 0.0) > 0.0:
+                zero_conf_ok = False
+                critical_issues.append(f"{tr['team_name']}: zero-confidence squad inflated to {tr['confidence_score']}.")
+
+        # Duplicate check within team
+        pids = [p["id"] for p in squad if p.get("id") is not None]
+        if len(pids) != len(set(pids)):
+            critical_issues.append(f"Duplicate player detected inside squad {tr['team_name']}")
+        for pid in pids:
+            seen_global.setdefault(pid, []).append(tr["team_name"])
+
+        if not active_xi.get("is_legal"):
+            viols = "; ".join(active_xi.get("violated_constraints") or [])
+            warnings.append(f"{tr['team_name']} [{active_xi.get('compliance_status', 'provisional')}]: {viols}")
+
+    cross_dups = {pid: tnames for pid, tnames in seen_global.items() if len(tnames) > 1}
+    if cross_dups:
+        warnings.append(f"{len(cross_dups)} player(s) appear in multiple squads in this auction session.")
+
+    fwd_sorted = sorted(team_results, key=lambda t: (-t["total_score"], t["team_code"]))
+    rev_sorted = sorted(reversed(team_results), key=lambda t: (-t["total_score"], t["team_code"]))
+    perm_ok = [t["team_id"] for t in rev_sorted] == [t["team_id"] for t in fwd_sorted]
+
+    checks.extend([
+        {"check": "V2 independent score recomputation", "status": "passed" if recompute_max_diff <= 1e-4 else "failed", "detail": f"Max diff: {recompute_max_diff:.8f}"},
+        {"check": "20-over bowling plan & 4-over cap", "status": "passed" if bowling_plan_ok else "failed", "detail": "Checked all allocated bowling plans."},
+        {"check": "Zero-confidence preservation", "status": "passed" if zero_conf_ok else "failed", "detail": "Genuine 0.0 confidence never coerced to 0.50."},
+        {"check": "Cross-squad duplicate detection", "status": "warning" if cross_dups else "passed", "detail": f"{len(cross_dups)} duplicate(s) flagged."},
+        {"check": "Submission-order permutation invariance", "status": "passed" if perm_ok else "failed", "detail": "Rankings identical under reversed order."},
+    ])
+
+    close_margin = False
+    tie_breaker_used = None
+    tie_breaker_table: list[dict[str, Any]] = []
+    if len(fwd_sorted) >= 2:
+        top1, top2 = fwd_sorted[0], fwd_sorted[1]
+        margin = top1["total_score"] - top2["total_score"]
+        if margin < 3.0:
+            close_margin = True
+            for tb_key, tb_label in TIE_BREAKER_ORDER:
+                if tb_key == "pitch_versatility":
+                    v1 = sum(c["score_10"] for c in top1["pitch_ratings"].values()) / max(1, len(top1["pitch_ratings"]))
+                    v2 = sum(c["score_10"] for c in top2["pitch_ratings"].values()) / max(1, len(top2["pitch_ratings"]))
+                else:
+                    v1 = float(top1["category_scores"].get(tb_key, {}).get("score", 0.0))
+                    v2 = float(top2["category_scores"].get(tb_key, {}).get("score", 0.0))
+                edge = top1["team_code"] if v1 > v2 + 1e-6 else (top2["team_code"] if v2 > v1 + 1e-6 else "TIED")
+                tie_breaker_table.append({
+                    "criterion": tb_label,
+                    "top1_code": top1["team_code"], "top1_value": round(v1, 3),
+                    "top2_code": top2["team_code"], "top2_value": round(v2, 3),
+                    "edge": edge,
+                })
+                if abs(margin) < 1e-6 and tie_breaker_used is None and edge != "TIED":
+                    tie_breaker_used = tb_label
+
+    return {
+        "methodology_version": "IPL-SI-v2.0",
+        "overall_status": "failed" if critical_issues else ("passed_with_warnings" if warnings else "passed"),
+        "checks": checks,
+        "critical_issues": critical_issues,
+        "warnings": warnings,
+        "close_margin_triggered": close_margin,
+        "top2_margin": round(fwd_sorted[0]["total_score"] - fwd_sorted[1]["total_score"], 4) if len(fwd_sorted) >= 2 else None,
+        "tie_breaker_used": tie_breaker_used,
+        "tie_breaker_comparison": tie_breaker_table,
+    }

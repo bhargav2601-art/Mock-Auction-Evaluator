@@ -145,6 +145,8 @@ export default function SimpleAnalyserHomePage() {
   const [cbLoading, setCbLoading] = useState(false);
   const [cbNote, setCbNote] = useState<string | null>(null);
   const [evalMode, setEvalMode] = useState<"all_teams" | "strict_ipl">("all_teams");
+  const [methodologyVersion, setMethodologyVersion] = useState<"IPL-SI-v2.0" | "IPL-SI-v1.0">("IPL-SI-v2.0");
+  const [xiMode, setXiMode] = useState<"optimized" | "submitted">("optimized");
 
   // Real progress polling state
   const [jobState, setJobState] = useState<{ progress: number; message: string; summary: Record<string, number | string> } | null>(null);
@@ -290,8 +292,10 @@ export default function SimpleAnalyserHomePage() {
           method: "POST",
           body: JSON.stringify({
             auction_name: title || "IPL Squad Comparison",
-            iterations: 5000,
+            iterations: 10000,
             evaluation_mode: evalMode,
+            methodology_version: methodologyVersion,
+            xi_mode: xiMode,
             teams: verifiedTeams.map((t) => ({
               team_name: t.team_name,
               short_code: t.short_code,
@@ -506,6 +510,24 @@ export default function SimpleAnalyserHomePage() {
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={methodologyVersion}
+                onChange={(e) => setMethodologyVersion(e.target.value as "IPL-SI-v2.0" | "IPL-SI-v1.0")}
+                aria-label="Scoring methodology"
+                className="px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-xs font-medium"
+              >
+                <option value="IPL-SI-v2.0">Engine V2 (20-ov plan + matchups)</option>
+                <option value="IPL-SI-v1.0">Engine V1 (Original rubric)</option>
+              </select>
+              <select
+                value={xiMode}
+                onChange={(e) => setXiMode(e.target.value as "optimized" | "submitted")}
+                aria-label="Playing XI mode"
+                className="px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] text-xs font-medium"
+              >
+                <option value="optimized">Optimized Best XI</option>
+                <option value="submitted">Exact Submitted XI</option>
+              </select>
               <select
                 value={evalMode}
                 onChange={(e) => setEvalMode(e.target.value as "all_teams" | "strict_ipl")}

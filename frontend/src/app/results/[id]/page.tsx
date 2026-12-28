@@ -357,6 +357,54 @@ export default function CleanResultsPage() {
                 </div>
               )}
               <CricketField players={xiBal.playing_xi} captainId={xiBal.captain?.id} wkId={xiBal.wicketkeeper?.id} impactPlayer={xiBal.best_impact_player} />
+              {xiTeam?.tactical_summary?.bowling_plan && (
+                <div className="p-3.5 rounded-xl border border-[var(--border)] bg-[var(--surface-muted)]/30 space-y-2 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <strong>20-Over Bowling Plan ({xiTeam.tactical_summary.bowling_plan.total_overs_allocated}/20 overs)</strong>
+                    <span className="text-[var(--text-muted)]">
+                      PP {xiTeam.tactical_summary.bowling_plan.phase_effectiveness_10.powerplay.toFixed(1)} ·{" "}
+                      Mid {xiTeam.tactical_summary.bowling_plan.phase_effectiveness_10.middle.toFixed(1)} ·{" "}
+                      Death {xiTeam.tactical_summary.bowling_plan.phase_effectiveness_10.death.toFixed(1)}
+                    </span>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-[11px]">
+                      <thead className="text-left text-[var(--text-muted)] border-b border-[var(--border)]">
+                        <tr>
+                          <th className="py-1 pr-2">Bowler</th>
+                          <th className="py-1 px-2 text-right">PP (1–6)</th>
+                          <th className="py-1 px-2 text-right">Mid (7–15)</th>
+                          <th className="py-1 px-2 text-right">Death (16–20)</th>
+                          <th className="py-1 pl-2 text-right">Total</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {xiTeam.tactical_summary.bowling_plan.bowlers.map((b) => (
+                          <tr key={b.player_id} className="border-b border-[var(--border)]/40 tabular-nums">
+                            <td className="py-1 pr-2">{b.name}{b.is_impact_sub ? " (IMP)" : ""}</td>
+                            <td className="py-1 px-2 text-right">{b.pp_overs}</td>
+                            <td className="py-1 px-2 text-right">{b.mid_overs}</td>
+                            <td className="py-1 px-2 text-right">{b.death_overs}</td>
+                            <td className="py-1 pl-2 text-right font-semibold">{b.total_overs}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  {xiTeam.tactical_summary.v1_score !== undefined && xiTeam.tactical_summary.v2_score !== undefined && (
+                    <div className="text-[11px] text-[var(--text-muted)] pt-1">
+                      Version Compare: V1 <strong>{xiTeam.tactical_summary.v1_score.toFixed(2)}</strong> vs V2 <strong>{xiTeam.tactical_summary.v2_score.toFixed(2)}</strong>{" "}
+                      ({(xiTeam.tactical_summary.score_delta_v2_minus_v1 || 0) >= 0 ? "+" : ""}{(xiTeam.tactical_summary.score_delta_v2_minus_v1 || 0).toFixed(2)})
+                      {xiTeam.tactical_summary.best_matchup && (
+                        <> · Best Matchup: <strong className="text-emerald-500">{xiTeam.tactical_summary.best_matchup.opponent_name}</strong></>
+                      )}
+                      {xiTeam.tactical_summary.worst_matchup && (
+                        <> · Toughest: <strong className="text-amber-500">{xiTeam.tactical_summary.worst_matchup.opponent_name}</strong></>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           ) : (
             <div className="p-4 rounded-xl border border-rose-500/30 bg-rose-500/10 text-xs text-rose-400">

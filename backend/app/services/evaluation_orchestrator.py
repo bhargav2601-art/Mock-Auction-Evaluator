@@ -17,10 +17,12 @@ from app.models import (
     TeamEvaluation,
 )
 from app.services.ai_explainer import generate_evaluation_summary
+from app.services.matchup_engine import build_all_team_matchups
 from app.services.pitch_intelligence import evaluate_team_pitches
-from app.services.simulator import simulate_tournament
+from app.services.simulator import simulate_tournament, simulate_tournament_v2
 from app.services.team_scoring_engine import evaluate_team_from_xi
-from app.services.verification_engine import run_independent_verification
+from app.services.team_scoring_v2 import evaluate_team_v2
+from app.services.verification_engine import run_independent_verification, verify_v2_evaluation
 from app.services.xi_optimizer import generate_all_tactical_xis
 
 
@@ -78,7 +80,7 @@ def _build_player_eval_dict(
         "batting_rating": float(p.batting_rating) if p.batting_rating is not None else None,
         "bowling_rating": float(p.bowling_rating) if p.bowling_rating is not None else None,
         "recent_form_rating": float(p.recent_form_rating or p.overall_rating or 5.0),
-        "data_confidence": float(p.data_confidence or 0.5),
+        "data_confidence": 0.0 if p.data_confidence is None else float(p.data_confidence),
         "total_t20_matches": p.total_t20_matches,
         "total_ipl_matches": p.total_ipl_matches,
         "career_balls_bowled": career.balls_bowled if career else 0,
@@ -99,8 +101,10 @@ def _build_player_eval_dict(
 def finalize_and_evaluate_session(
     db: Session,
     session_id: int,
-    iterations: int = 5000,
+    iterations: int = 10000,
     evaluation_mode: str = "all_teams",
+    methodology_version: str = "IPL-SI-v2.0",
+    xi_mode: str = "optimized",
 ) -> EvaluationSnapshot:
     """
     Freeze squads, rules, and statistical cutoff; optimize all 7 tactical Playing XIs per team
@@ -121,6 +125,9 @@ def finalize_and_evaluate_session(
 
     eff_mode = "strict_ipl" if evaluation_mode == "strict_ipl" else "all_teams"
     strict_mode = (eff_mode == "strict_ipl")
+    eff_xi_mode = "submitted" if xi_mode == "submitted" else "optimized"
+    use_v2 = (methodology_version != "IPL-SI-v1.0")
+    eff_version = "IPL-SI-v2.0" if use_v2 else "IPL-SI-v1.0"
 
     rules = {
         "overseas_xi_limit": settings.default_overseas_xi_limit,
@@ -130,9 +137,13 @@ def finalize_and_evaluate_session(
         "min_bowling_options": settings.default_min_bowling_options,
         "require_wicketkeeper": True,
         "evaluation_mode": eff_mode,
+        "xi_mode": eff_xi_mode,
+        "methodology_version": eff_version,
         **(sess.rules or {}),
     }
     rules["evaluation_mode"] = eff_mode
+    rules["xi_mode"] = eff_xi_mode
+    rules["methodology_version"] = eff_version
 
     # Latest statistical cutoff from data sources
     latest_src = db.query(DataSource).order_by(DataSource.statistical_cutoff_date.desc()).first()
@@ -171,8 +182,18 @@ def finalize_and_evaluate_session(
                 stat_map.get((p.id, "ipl_last3")),
             ))
         playing_xis = generate_all_tactical_xis(squad_dicts, rules=rules, strict_mode=strict_mode)
-        scored = evaluate_team_from_xi(playing_xis["balanced"], squad_dicts)
+        active_xi = playing_xis["submitted"] if eff_xi_mode == "submitted" else playing_xis["balanced"]
+        scored_v1 = evaluate_team_from_xi(active_xi, squad_dicts)
+        scored_v2 = evaluate_team_v2(active_xi, squad_dicts)
+        scored = scored_v2 if use_v2 else scored_v1
         pitch_ratings = evaluate_team_pitches(scored["category_scores"], playing_xis)
+
+        tactical = dict(scored["tactical_summary"])
+        tactical["v1_score"] = round(scored_v1["total_score"], 2)
+        tactical["v2_score"] = round(scored_v2["total_score"], 2)
+        tactical["score_delta_v2_minus_v1"] = round(scored_v2["total_score"] - scored_v1["total_score"], 2)
+        tactical["xi_mode"] = eff_xi_mode
+        tactical["bowling_plan"] = scored_v2.get("bowling_plan")
 
         team_results.append({
             "team_id": team.id,
@@ -184,12 +205,16 @@ def finalize_and_evaluate_session(
             "category_scores": scored["category_scores"],
             "playing_xis": playing_xis,
             "pitch_ratings": pitch_ratings,
-            "tactical_summary": scored["tactical_summary"],
+            "tactical_summary": tactical,
             "frozen_squad_players": squad_dicts,
+            "bowling_plan": scored_v2.get("bowling_plan"),
         })
 
-    # Independent verification & tie-breaker audit
-    verification = run_independent_verification(team_results, rules)
+    # Independent verification & tie-breaker audit (V2-aware)
+    if use_v2:
+        verification = verify_v2_evaluation(team_results, rules)
+    else:
+        verification = run_independent_verification(team_results, rules)
 
     # Sort deterministically by fixed 100-pt score, then tie-breakers if exact tie
     def _rank_key(t: dict[str, Any]):
@@ -231,9 +256,15 @@ def finalize_and_evaluate_session(
                 for r, t in enumerate(ranked_c, start=1)
             ]
 
-    # Monte Carlo tournament simulation:
-    # - In "all_teams" mode (default), include EVERY evaluable team (strict-legal + provisional).
-    # - In "strict_ipl" mode, simulate ONLY strictly IPL-compliant teams.
+    # Matchup intelligence (all pairs + #1 vs #2 breakdown using real Cricsheet H2H!)
+    matchups_bundle = build_all_team_matchups(team_results, db=db)
+    for tr in team_results:
+        ms = matchups_bundle["team_summaries"].get(str(tr["team_id"]))
+        if ms:
+            tr["tactical_summary"]["best_matchup"] = ms.get("best_matchup")
+            tr["tactical_summary"]["worst_matchup"] = ms.get("worst_matchup")
+
+    # Monte Carlo tournament simulation (V2 calibrated matchup model, default 10,000 runs):
     if strict_mode:
         sim_teams = [t for t in team_results if t["is_legal_xi"]]
     else:
@@ -243,20 +274,39 @@ def finalize_and_evaluate_session(
         ]
     sim_res = None
     if len(sim_teams) >= 2:
-        sim_res = simulate_tournament(
-            [
-                {
-                    "team_id": t["team_id"],
-                    "team_name": t["team_name"],
-                    "team_code": t["team_code"],
-                    "score": t["total_score"],
-                    "is_legal_xi": t["is_legal_xi"],
-                    "compliance_status": t["tactical_summary"].get("compliance_status", "strict_legal"),
-                }
-                for t in sim_teams
-            ],
-            iterations=iterations,
-        )
+        if use_v2:
+            sim_res = simulate_tournament_v2(
+                [
+                    {
+                        "team_id": t["team_id"],
+                        "team_name": t["team_name"],
+                        "team_code": t["team_code"],
+                        "score": t["total_score"],
+                        "confidence_score": t["confidence_score"],
+                        "category_scores": t["category_scores"],
+                        "is_legal_xi": t["is_legal_xi"],
+                        "compliance_status": t["tactical_summary"].get("compliance_status", "strict_legal"),
+                    }
+                    for t in sim_teams
+                ],
+                iterations=iterations,
+            )
+            sim_res["matchups_top2"] = matchups_bundle["top2_head_to_head"]
+        else:
+            sim_res = simulate_tournament(
+                [
+                    {
+                        "team_id": t["team_id"],
+                        "team_name": t["team_name"],
+                        "team_code": t["team_code"],
+                        "score": t["total_score"],
+                        "is_legal_xi": t["is_legal_xi"],
+                        "compliance_status": t["tactical_summary"].get("compliance_status", "strict_legal"),
+                    }
+                    for t in sim_teams
+                ],
+                iterations=iterations,
+            )
 
     winner = team_results[0]
     runner_up = team_results[1] if len(team_results) > 1 else None
@@ -271,9 +321,9 @@ def finalize_and_evaluate_session(
 
     snap = EvaluationSnapshot(
         session_id=sess.id,
-        methodology_version=settings.default_methodology_version,
+        methodology_version=eff_version,
         data_version=f"cricsheet-{cutoff_date or 'latest'}",
-        model_version="OR-Tools-CP-SAT+MC-v1.0",
+        model_version="OR-Tools-CP-SAT+BP20+MC-Matchup-V2.0" if use_v2 else "OR-Tools-CP-SAT+MC-v1.0",
         statistical_cutoff_date=cutoff_date,
         frozen_rules=rules,
         frozen_squad_hash=squad_hash,

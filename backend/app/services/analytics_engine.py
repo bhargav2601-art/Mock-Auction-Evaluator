@@ -460,9 +460,9 @@ def compute_all_player_analytics(db: Session) -> dict[str, Any]:
 
             # Convert 0..100 index -> 1.0..10.0 rating scale (50 benchmark -> 6.0 solid T20 starter, 85 -> 8.8 elite)
             score_10 = round(max(2.0, min(9.8, 2.2 + (comb / 100.0) * 7.5)), 4)
-            # Sample-size confidence discount within window (gentle, prevents 1-match fluke dominating)
+            # Sample-size confidence discount within window (stronger shrinkage so tiny samples don't outrank 200-match veterans!)
             eff_sample = (wst.balls_faced or 0) / 30.0 + (wst.balls_bowled or 0) / 24.0
-            win_reliability = min(1.0, 0.55 + 0.45 * (1.0 - math.exp(-eff_sample / 4.5)))
+            win_reliability = min(1.0, 0.30 + 0.70 * (1.0 - math.exp(-eff_sample / 6.0)))
             eff_w_raw = base_w * win_reliability
 
             applicable_w_sum += eff_w_raw
@@ -507,15 +507,18 @@ def compute_all_player_analytics(db: Session) -> dict[str, Any]:
         bowl_rating = round(float(np.average(bowl_vals, weights=bowl_ws)), 3) if bowl_vals else None
         recent_rating = comp_scores["recent_12m"]["score_10"]
 
-        # Data confidence (0..1): reflects total matches, window coverage, recency, and ball-by-ball depth
+        # Data confidence (0..1): CRITICAL FIX — genuine 0 matches MUST stay 0.0 (never floored to 0.05 or 0.50!)
         total_m = career.matches if career else 0
-        sample_conf = 1.0 - math.exp(-total_m / 24.0)
-        window_cov = len(available_windows) / 5.0
-        recency_conf = 1.0 if p.is_active_recent else 0.72
-        conf = round(max(0.05, min(0.99, (0.50 * sample_conf + 0.30 * window_cov + 0.20 * recency_conf))), 3)
+        if total_m <= 0 and len(available_windows) == 0:
+            conf = 0.0
+        else:
+            sample_conf = 1.0 - math.exp(-total_m / 24.0)
+            window_cov = len(available_windows) / 5.0
+            recency_conf = 1.0 if p.is_active_recent else 0.72
+            conf = round(max(0.0, min(0.99, (0.50 * sample_conf + 0.30 * window_cov + 0.20 * recency_conf))), 3)
 
         # Statistical uncertainty (±95% CI width in rating points)
-        uncertainty = round(max(0.18, 1.45 * (1.0 - sample_conf * 0.78)), 3)
+        uncertainty = round(max(0.18, 1.45 * (1.0 - (1.0 - math.exp(-total_m / 24.0)) * 0.78)), 3)
 
         # Separate Projected Potential (especially relevant for young/uncapped/domestic players)
         potential_rating = None

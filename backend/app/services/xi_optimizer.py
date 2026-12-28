@@ -405,8 +405,13 @@ def optimize_playing_xi(
         if float(p.get("overall_rating") or 0) >= min_xi_rating - 0.15
     ][:5]
 
-    # Bowling over allocation heuristic (20 overs)
-    bowling_distribution = _allocate_bowling_overs(xi_sorted)
+    # Realistic 20-over phase bowling allocation (PP 6, Middle 9, Death 5; max 4/bowler)
+    from app.services.bowling_planner import allocate_20_overs
+    best_imp_obj = imp_options[0] if imp_options else None
+    bowling_plan = allocate_20_overs(xi_sorted, impact_player=best_imp_obj, include_impact_bowler=True)
+    bowling_distribution = bowling_plan["bowlers"]
+    bat_first_imp = next((c for c in imp_options if c.get("primary_role") in ("Bowler", "All-Rounder")), best_imp_obj)
+    bowl_first_imp = next((c for c in imp_options if c.get("primary_role") in ("Batter", "Finisher", "Wicketkeeper-Batter", "Batting All-Rounder")), best_imp_obj)
 
     return {
         "mode": mode,
@@ -416,13 +421,18 @@ def optimize_playing_xi(
         "eligibility_warnings": [],
         "playing_xi": xi_sorted,
         "impact_player_options": imp_options,
-        "best_impact_player": imp_options[0] if imp_options else None,
+        "best_impact_player": best_imp_obj,
+        "impact_by_innings": {
+            "bat_first_sub": bat_first_imp["official_name"] if bat_first_imp else None,
+            "bowl_first_sub": bowl_first_imp["official_name"] if bowl_first_imp else None,
+        },
         "bench": sorted(bench_raw, key=lambda x: float(x.get("overall_rating") or 0), reverse=True),
         "unavailable": unavailable,
         "strong_excluded_players": strong_excluded,
         "overseas_count": overseas_in_xi,
         "overseas_limit": os_limit,
         "bowling_options_count": bowlers_in_xi,
+        "bowling_plan": bowling_plan,
         "bowling_distribution": bowling_distribution,
         "captain": {"id": captain["id"], "name": captain["official_name"]},
         "wicketkeeper": {"id": wicketkeeper["id"], "name": wicketkeeper["official_name"]} if wicketkeeper else None,
@@ -465,7 +475,120 @@ def generate_all_tactical_xis(
     rules: Optional[dict[str, Any]] = None,
     strict_mode: bool = False,
 ) -> dict[str, Any]:
-    return {
+    out = {
         mode: optimize_playing_xi(squad_players, rules=rules, mode=mode, strict_mode=strict_mode)
         for mode in TACTICAL_MODES
+    }
+    # Also attach exact user-submitted XI & batting order (never silently reordered or replaced!)
+    out["submitted"] = evaluate_submitted_xi(squad_players, rules=rules)
+    return out
+
+
+def evaluate_submitted_xi(
+    squad_players: list[dict[str, Any]],
+    rules: Optional[dict[str, Any]] = None,
+) -> dict[str, Any]:
+    """
+    Evaluate the EXACT user-submitted Playing XI (first 11 non-impact players, preserving exact
+    batting order!) without silently reordering or replacing any player.
+    Reports every IPL legality violation AND concrete recommended corrections.
+    """
+    from app.services.bowling_planner import allocate_20_overs
+
+    rules = rules or {}
+    os_limit = int(rules.get("overseas_xi_limit", 4))
+    min_bowlers = int(rules.get("min_bowling_options", 5))
+    require_wk = bool(rules.get("require_wicketkeeper", True))
+
+    starters = [dict(p) for p in squad_players[:11]]
+    bench = [dict(p) for p in squad_players[11:]]
+    for idx, p in enumerate(starters, start=1):
+        p["batting_order"] = idx
+
+    violations: list[str] = []
+    recommendations: list[str] = []
+    unknown_nat = [p.get("official_name", str(p.get("id"))) for p in starters if not p.get("nationality")]
+
+    if len(starters) < 11:
+        violations.append(f"Submitted XI has only {len(starters)} player(s) (minimum 11 required).")
+        recommendations.append(f"Add {11 - len(starters)} eligible player(s) to complete a legal XI.")
+
+    os_in_xi = sum(1 for p in starters if p.get("is_overseas", False))
+    if os_in_xi > os_limit:
+        violations.append(f"Submitted XI has {os_in_xi} overseas players (max {os_limit} allowed).")
+        recommendations.append(f"Replace {os_in_xi - os_limit} overseas starter(s) with non-overseas bench player(s).")
+
+    wk_list = [p for p in starters if _is_wicketkeeper(p)]
+    if require_wk and len(wk_list) < 1:
+        violations.append("Submitted XI has no designated wicketkeeper.")
+        wk_bench = [p for p in bench if _is_wicketkeeper(p)]
+        recommendations.append(
+            f"Bring in bench wicketkeeper {wk_bench[0]['official_name']}."
+            if wk_bench
+            else "Draft or designate a verified wicketkeeper."
+        )
+
+    bowlers_in_xi = [p for p in starters if _is_genuine_bowler(p)]
+    if len(bowlers_in_xi) < min_bowlers:
+        violations.append(f"Submitted XI has only {len(bowlers_in_xi)} genuine bowling option(s) (minimum {min_bowlers} required).")
+        bowl_bench = [p for p in bench if _is_genuine_bowler(p)]
+        if bowl_bench:
+            recommendations.append(f"Add bench bowler(s): {', '.join(p['official_name'] for p in bowl_bench[:2])}.")
+        else:
+            recommendations.append("Add genuine bowler(s) or all-rounder(s) to cover 20 legal overs.")
+
+    if unknown_nat:
+        recommendations.append(
+            f"Verify nationality for {', '.join(unknown_nat[:4])} so overseas cap is audited accurately."
+        )
+
+    # Impact player options respecting overseas cap
+    os_rem = os_limit - os_in_xi
+    eligible_imp = [p for p in bench if (not p.get("is_overseas", False)) or os_rem > 0]
+    bat_first_imp = max(
+        (p for p in eligible_imp if p.get("primary_role") in ("Bowler", "All-Rounder")),
+        key=lambda p: float(p.get("bowling_rating") or p.get("overall_rating") or 0),
+        default=(eligible_imp[0] if eligible_imp else None),
+    )
+    bowl_first_imp = max(
+        (p for p in eligible_imp if p.get("primary_role") in ("Batter", "Finisher", "Wicketkeeper-Batter", "Batting All-Rounder")),
+        key=lambda p: float(p.get("batting_rating") or p.get("overall_rating") or 0),
+        default=(eligible_imp[0] if eligible_imp else None),
+    )
+
+    cap = next((p for p in starters if p.get("is_captain")), None) or (
+        max(starters, key=lambda p: float(p.get("overall_rating") or 0)) if starters else None
+    )
+    wk = max(wk_list, key=lambda p: float(p.get("overall_rating") or 0)) if wk_list else None
+    bowling_plan = allocate_20_overs(starters, impact_player=bat_first_imp, include_impact_bowler=True)
+
+    is_legal = len(violations) == 0 and len(starters) == 11
+    return {
+        "mode": "submitted",
+        "is_legal": is_legal,
+        "compliance_status": "strict_legal" if is_legal else ("insufficient_data" if not starters else "provisional_non_compliant"),
+        "violated_constraints": violations,
+        "eligibility_warnings": violations,
+        "recommended_corrections": recommendations,
+        "unknown_nationality_players": unknown_nat,
+        "playing_xi": starters,
+        "impact_player_options": eligible_imp[:5],
+        "best_impact_player": bat_first_imp or bowl_first_imp,
+        "impact_by_innings": {
+            "bat_first_sub": bat_first_imp["official_name"] if bat_first_imp else None,
+            "bowl_first_sub": bowl_first_imp["official_name"] if bowl_first_imp else None,
+        },
+        "bench": bench,
+        "unavailable": [],
+        "strong_excluded_players": [],
+        "overseas_count": os_in_xi,
+        "overseas_limit": os_limit,
+        "bowling_options_count": len(bowlers_in_xi),
+        "bowling_plan": bowling_plan,
+        "bowling_distribution": bowling_plan["bowlers"],
+        "captain": {"id": cap["id"], "name": cap["official_name"]} if cap else None,
+        "wicketkeeper": {"id": wk["id"], "name": wk["official_name"]} if wk else None,
+        "xi_avg_rating": round(sum(float(p.get("overall_rating") or 0) for p in starters) / max(1, len(starters)), 3),
+        "solver_status": "SUBMITTED_EXACT",
+        "impact_rule_note": "Evaluates the exact user-submitted XI & batting order without silently reordering players.",
     }

@@ -169,8 +169,12 @@ def evaluate_team_from_xi(
     bench_u = _avg([_norm_rating_to_unit(p.get("overall_rating")) for p in bench_top], 0.30)
     bi_score = round(_clamp(0.58 * imp_u + 0.42 * bench_u) * 5.0, 4)
 
-    # Average confidence
-    xi_conf = round(_avg([float(p.get("data_confidence") or 0.5) for p in xi]), 3)
+    # Average confidence (CRITICAL FIX: preserve genuine 0.0 confidence instead of coercing to 0.5!)
+    def _conf(p: dict[str, Any]) -> float:
+        raw = p.get("data_confidence")
+        return 0.0 if raw is None else max(0.0, min(1.0, float(raw)))
+
+    xi_conf = round(_avg([_conf(p) for p in xi], 0.0), 3)
 
     def _pnames(plist: list[dict[str, Any]]) -> list[dict[str, Any]]:
         return [{"id": p["id"], "name": p["official_name"], "rating": round(float(p.get("overall_rating") or 0), 2)} for p in plist]
@@ -185,7 +189,7 @@ def evaluate_team_from_xi(
             "supporting_stats": {"avg_bat_sr": round(_avg(top_sr, 0.0), 1) if top_sr else None},
             "strengths": ["High-impact top 3" if top_score >= 7.0 else "Solid opening platform"],
             "limitations": ([] if top_score >= 6.0 else ["Top-order scoring rate or reliability lags elite benchmark"]),
-            "confidence": round(_avg([float(p.get("data_confidence") or 0.5) for p in top_3]), 3),
+            "confidence": round(_avg([_conf(p) for p in top_3], 0.0), 3),
             "explanation": f"Evaluated from batting positions 1–3 ({', '.join(p['official_name'] for p in top_3)}) using role-adjusted batting ratings.",
         },
         "middle_order_batting": {
@@ -197,7 +201,7 @@ def evaluate_team_from_xi(
             "supporting_stats": {},
             "strengths": ["Balanced middle-order engine" if mid_score >= 6.8 else "Adequate transition group"],
             "limitations": ([] if mid_score >= 6.0 else ["Middle overs stability or tempo needs reinforcement"]),
-            "confidence": round(_avg([float(p.get("data_confidence") or 0.5) for p in mid_3]), 3),
+            "confidence": round(_avg([_conf(p) for p in mid_3], 0.0), 3),
             "explanation": f"Evaluated from positions 4–6 ({', '.join(p['official_name'] for p in mid_3)}) on middle-overs scoring and consistency.",
         },
         "finishing_ability": {
@@ -209,7 +213,7 @@ def evaluate_team_from_xi(
             "supporting_stats": {},
             "strengths": ["Dangerous late-innings acceleration" if fin_score >= 6.8 else "Competent closing depth"],
             "limitations": ([] if fin_score >= 5.8 else ["Limited proven death-overs hitting firepower"]),
-            "confidence": round(_avg([float(p.get("data_confidence") or 0.5) for p in fin_pool]), 3),
+            "confidence": round(_avg([_conf(p) for p in fin_pool], 0.0), 3),
             "explanation": f"Evaluated from positions 5–8 ({', '.join(p['official_name'] for p in fin_pool)}) using death-overs finishing indices.",
         },
         "powerplay_bowling": {
@@ -221,7 +225,7 @@ def evaluate_team_from_xi(
             "supporting_stats": {},
             "strengths": ["Strong new-ball threat" if pp_score >= 6.8 else "Serviceable powerplay attack"],
             "limitations": ([] if pp_score >= 5.8 else ["Vulnerable to fast starts in overs 1–6"]),
-            "confidence": round(_avg([float(p.get("data_confidence") or 0.5) for p in pp_top]), 3),
+            "confidence": round(_avg([_conf(p) for p in pp_top], 0.0), 3),
             "explanation": f"Based on top 3 powerplay bowling profiles in the legal XI ({', '.join(p['official_name'] for p in pp_top)}).",
         },
         "middle_overs_bowling": {
@@ -233,7 +237,7 @@ def evaluate_team_from_xi(
             "supporting_stats": {},
             "strengths": ["Effective overs 7–15 control & wickets" if mb_score >= 6.8 else "Adequate middle-overs bowling"],
             "limitations": ([] if mb_score >= 5.8 else ["Middle-overs wicket-taking ceiling is modest"]),
-            "confidence": round(_avg([float(p.get("data_confidence") or 0.5) for p in mb_top]), 3),
+            "confidence": round(_avg([_conf(p) for p in mb_top], 0.0), 3),
             "explanation": f"Based on top 3 middle-overs bowling options ({', '.join(p['official_name'] for p in mb_top)}).",
         },
         "death_bowling": {
@@ -245,7 +249,7 @@ def evaluate_team_from_xi(
             "supporting_stats": {"experienced_death_bowlers": sum(1 for p in db_top if float(p.get("death_bowl_balls") or 0) >= 60)},
             "strengths": ["Elite overs 16–20 containment" if db_score >= 10.2 else "Solid closing bowling group"],
             "limitations": ([] if db_score >= 8.5 else ["High risk at the death without multiple specialist options"]),
-            "confidence": round(_avg([float(p.get("data_confidence") or 0.5) for p in db_top]), 3),
+            "confidence": round(_avg([_conf(p) for p in db_top], 0.0), 3),
             "explanation": f"Highest-weighted category (15 pts). Derived from top 3 death bowlers ({', '.join(p['official_name'] for p in db_top)}) plus multi-specialist bonus.",
         },
         "all_rounders": {
@@ -257,7 +261,7 @@ def evaluate_team_from_xi(
             "supporting_stats": {"all_rounder_count": len(ar_pool)},
             "strengths": [f"{len(ar_pool)} genuine two-way options in XI" if ar_pool else "Specialist-led XI"],
             "limitations": ([] if len(ar_pool) >= 2 else ["Thin all-rounder depth reduces tactical flexibility"]),
-            "confidence": round(_avg([float(p.get("data_confidence") or 0.5) for p in ar_pool], 0.6), 3),
+            "confidence": round(_avg([_conf(p) for p in ar_pool], 0.0), 3),
             "explanation": f"Measures quality and count of two-way contributors in the XI ({len(ar_pool)} identified).",
         },
         "recent_t20_form": {

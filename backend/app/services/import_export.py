@@ -209,10 +209,10 @@ def export_evaluation_csv(snapshot: EvaluationSnapshot) -> bytes:
     buf = io.StringIO()
     writer = csv.writer(buf)
     writer.writerow([
-        "Rank", "Team", "Code", "Total Score (/100)", "Confidence", "Compliance Status", "Eligibility Warnings",
-        "Top Order (/10)", "Middle Order (/10)", "Finishing (/10)",
-        "PP Bowling (/10)", "Mid Bowling (/10)", "Death Bowling (/15)",
-        "All-Rounders (/10)", "Recent Form (/10)", "Balance (/10)", "Bench/Impact (/5)",
+        "Rank", "Team", "Code", "Total Score (/100)", "V1 Score", "V2 Score", "Confidence", "Compliance Status", "Eligibility Warnings",
+        "Top Order", "Middle Order", "Finishing",
+        "PP Bowling", "Mid Bowling", "Death Bowling",
+        "All-Rounders", "Recent Form", "Balance", "Bench/Impact",
         "Win Prob (%)", "Playoff Prob (%)",
     ])
     sim_map = {}
@@ -225,7 +225,9 @@ def export_evaluation_csv(snapshot: EvaluationSnapshot) -> bytes:
         comp_status = ts.get("compliance_status") or ("strict_legal" if te.is_legal_xi else "provisional_non_compliant")
         warns = "; ".join(ts.get("eligibility_warnings") or [])
         writer.writerow([
-            te.rank, te.team_name, te.team_code, round(te.total_score, 2), round(te.confidence_score, 3), comp_status, warns,
+            te.rank, te.team_name, te.team_code, round(te.total_score, 2),
+            ts.get("v1_score", round(te.total_score, 2)), ts.get("v2_score", round(te.total_score, 2)),
+            round(te.confidence_score, 3), comp_status, warns,
             round(cs["top_order_batting"]["score"], 2), round(cs["middle_order_batting"]["score"], 2),
             round(cs["finishing_ability"]["score"], 2), round(cs["powerplay_bowling"]["score"], 2),
             round(cs["middle_overs_bowling"]["score"], 2), round(cs["death_bowling"]["score"], 2),

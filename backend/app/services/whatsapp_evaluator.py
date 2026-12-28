@@ -37,8 +37,10 @@ def run_whatsapp_evaluation_job(
     auction_name: str,
     teams_payload: list[dict[str, Any]],
     rules: Optional[dict[str, Any]] = None,
-    iterations: int = 5000,
+    iterations: int = 10000,
     evaluation_mode: str = "all_teams",
+    methodology_version: str = "IPL-SI-v2.0",
+    xi_mode: str = "optimized",
 ) -> None:
     """
     Real background worker executing verified research checks, player analytics lookup,
@@ -163,7 +165,14 @@ def run_whatsapp_evaluation_job(
         job.message = "Calculating team scores & independently verifying results…"
         db.commit()
 
-        snap = finalize_and_evaluate_session(db, session_id=sess.id, iterations=iterations, evaluation_mode=evaluation_mode)
+        snap = finalize_and_evaluate_session(
+            db,
+            session_id=sess.id,
+            iterations=iterations,
+            evaluation_mode=evaluation_mode,
+            methodology_version=methodology_version,
+            xi_mode=xi_mode,
+        )
 
         job.status = "completed"
         job.progress = 100.0
@@ -397,10 +406,10 @@ def export_results_xlsx(db: Session, snapshot_id: int) -> bytes:
     header_font = Font(color="FFFFFF", bold=True)
 
     headers = [
-        "Rank", "Team", "Code", "Score (/100)", "Confidence", "Compliance", "Eligibility Warnings",
-        "Top Order (10)", "Middle Order (10)", "Finishing (10)",
-        "PP Bowl (10)", "Mid Bowl (10)", "Death Bowl (15)",
-        "All-Rounders (10)", "Recent Form (10)", "Balance (10)", "Bench/Impact (5)",
+        "Rank", "Team", "Code", "Score (/100)", "V1 Score", "V2 Score", "Confidence", "Compliance", "Eligibility Warnings",
+        "Top Order (10/12)", "Middle Order (10/11)", "Finishing (10)",
+        "PP Bowl (10)", "Mid Bowl (10/11)", "Death Bowl (15/14)",
+        "All-Rounders (10/8)", "Recent Form (10/7)", "Balance (10)", "Bench/Impact (5/7)",
         "Win Prob (%)", "Playoff Prob (%)",
     ]
     ws.append(headers)
@@ -416,7 +425,9 @@ def export_results_xlsx(db: Session, snapshot_id: int) -> bytes:
         comp_status = ts.get("compliance_status") or ("strict_legal" if te.is_legal_xi else "provisional_non_compliant")
         warns = "; ".join(ts.get("eligibility_warnings") or [])
         ws.append([
-            te.rank, te.team_name, te.team_code, round(te.total_score, 2), round(te.confidence_score, 3), comp_status, warns,
+            te.rank, te.team_name, te.team_code, round(te.total_score, 2),
+            ts.get("v1_score", round(te.total_score, 2)), ts.get("v2_score", round(te.total_score, 2)),
+            round(te.confidence_score, 3), comp_status, warns,
             round(cs["top_order_batting"]["score"], 2), round(cs["middle_order_batting"]["score"], 2),
             round(cs["finishing_ability"]["score"], 2), round(cs["powerplay_bowling"]["score"], 2),
             round(cs["middle_overs_bowling"]["score"], 2), round(cs["death_bowling"]["score"], 2),

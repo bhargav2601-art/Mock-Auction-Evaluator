@@ -225,6 +225,31 @@ export interface TeamEval {
   tactical_summary: {
     compliance_status?: string;
     eligibility_warnings?: string[];
+    v1_score?: number;
+    v2_score?: number;
+    score_delta_v2_minus_v1?: number;
+    xi_mode?: string;
+    bowling_plan?: {
+      is_valid_plan: boolean;
+      total_overs_allocated: number;
+      shortfall_overs: number;
+      phase_totals: { powerplay: number; middle: number; death: number };
+      phase_effectiveness_10: { powerplay: number; middle: number; death: number };
+      impact_bowler_included?: string | null;
+      warnings: string[];
+      bowlers: Array<{
+        player_id: number;
+        name: string;
+        role: string;
+        is_impact_sub?: boolean;
+        pp_overs: number;
+        mid_overs: number;
+        death_overs: number;
+        total_overs: number;
+      }>;
+    };
+    best_matchup?: { opponent_name: string; opponent_code: string; edge: number } | null;
+    worst_matchup?: { opponent_name: string; opponent_code: string; edge: number } | null;
     strengths: string[];
     weaknesses: string[];
     verdict_note: string;
