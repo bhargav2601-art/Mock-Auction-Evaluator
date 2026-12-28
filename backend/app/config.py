@@ -3,7 +3,10 @@ from pathlib import Path
 from typing import List
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+_parents = Path(__file__).resolve().parents
+# Locally: backend/app/config.py -> parents[2] is repo root.
+# In Docker (WORKDIR /app, backend/ copied into /app): parents[2] is "/" -> use /app (parents[1]).
+PROJECT_ROOT = _parents[1] if _parents[2] == Path("/") else _parents[2]
 DATA_DIR = PROJECT_ROOT / "data"
 RAW_DATA_DIR = DATA_DIR / "raw"
 PROCESSED_DATA_DIR = DATA_DIR / "processed"
