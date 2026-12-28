@@ -19,7 +19,7 @@ export function getApiConfigError(): string | null {
     return (
       "Backend API URL is not configured for this deployment. " +
       "Deploy the FastAPI backend (e.g. Render/Railway), set NEXT_PUBLIC_API_URL " +
-      "to its public HTTPS URL in Vercel Environment Variables, and redeploy."
+      "to its public HTTPS URL in your frontend host (Cloudflare/Vercel) environment variables, and redeploy."
     );
   }
   if (!pageIsLocal && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(API_BASE)) {

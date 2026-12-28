@@ -6,11 +6,15 @@ __pycache__/
 .pytest_cache/
 *.egg-info/
 
-# Node / Next.js
+# Node / Next.js / Cloudflare
 frontend/node_modules/
 frontend/.next/
 frontend/out/
 frontend/next-env.d.ts
+frontend/.open-next/
+frontend/.wrangler/
+.open-next/
+.wrangler/
 
 # Environment & Secrets
 .env

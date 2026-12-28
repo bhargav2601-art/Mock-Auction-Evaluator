@@ -30,9 +30,9 @@ class Settings(BaseSettings):
     cache_ttl_seconds: int = 300
 
     # Security / CORS
-    # Strip trailing slashes automatically; use cors_origin_regex for Vercel preview/prod domains
+    # Strip trailing slashes automatically; allow Vercel, Cloudflare Pages, and Cloudflare Workers HTTPS origins
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
-    cors_origin_regex: str = r"^https://[a-zA-Z0-9-]+\.vercel\.app$"
+    cors_origin_regex: str = r"^https://[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*\.(?:vercel\.app|pages\.dev|workers\.dev)$"
     api_rate_limit: str = "120/minute"
     max_upload_size_mb: int = 10
 

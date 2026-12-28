@@ -15,7 +15,7 @@ services:
       - key: CORS_ORIGINS
         value: http://localhost:3000
       - key: CORS_ORIGIN_REGEX
-        value: ^https://[a-zA-Z0-9-]+\.vercel\.app$
+        value: ^https://[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*\.(?:vercel\.app|pages\.dev|workers\.dev)$
       - key: CACHE_ENABLED
         value: "true"
       - key: API_RATE_LIMIT

@@ -27,6 +27,8 @@ def test_cors_preflight_allows_vercel_prod_and_preview_origins():
     for origin in (
         "https://mock-auction-evaluator.vercel.app",
         "https://mock-auction-evaluator-git-main-bhargav.vercel.app",
+        "https://mock-auction-evaluator.pages.dev",
+        "https://mock-auction-evaluator.bhargav.workers.dev",
         "http://localhost:3000",
     ):
         r = client.options(
