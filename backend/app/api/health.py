@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
-from fastapi import APIRouter, Depends
-from sqlalchemy import func
+from fastapi import APIRouter, Depends, Response
+from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 
 from app.cache import cache
@@ -11,18 +11,50 @@ from app.models import AuctionSession, DataSource, Match, Player, Venue
 router = APIRouter(tags=["Health & Overview"])
 
 
-@router.get("/api/health")
-def health_check(db: Session = Depends(get_db)):
+def _build_health_payload(db: Session, response: Response):
     settings = get_settings()
+    db_ok = False
+    players_count = 0
+    matches_count = 0
+    db_error = None
+    try:
+        db.execute(text("SELECT 1"))
+        db_ok = True
+        players_count = db.query(func.count(Player.id)).scalar() or 0
+        matches_count = db.query(func.count(Match.id)).scalar() or 0
+    except Exception as exc:
+        db_error = str(exc)
+        response.status_code = 503
+
+    data_ready = db_ok and players_count > 0 and matches_count > 0
     return {
-        "status": "ok",
+        "status": "ok" if db_ok else "degraded",
+        "db_ok": db_ok,
+        "data_ready": data_ready,
+        "players_count": players_count,
+        "matches_count": matches_count,
+        "db_error": db_error,
         "service": settings.app_name,
         "version": settings.app_version,
+        "environment": settings.environment,
         "methodology_version": settings.default_methodology_version,
         "cache_backend": cache.backend,
         "db_dialect": db.bind.dialect.name if db.bind else "unknown",
+        "cors_origins_configured": settings.cors_origin_list,
+        "cors_origin_regex_enabled": bool(settings.cors_origin_regex),
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
+
+
+@router.get("/api/health")
+def health_check(response: Response, db: Session = Depends(get_db)):
+    return _build_health_payload(db, response)
+
+
+@router.get("/health")
+def root_health_check(response: Response, db: Session = Depends(get_db)):
+    """Alias for PaaS health probes (Render / Railway / Cloud Run)."""
+    return _build_health_payload(db, response)
 
 
 @router.get("/api/overview")

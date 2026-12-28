@@ -13,7 +13,7 @@ import {
   ShieldCheck,
   Trophy,
 } from "lucide-react";
-import { API_BASE } from "@/lib/api";
+import { API_BASE, apiFetch } from "@/lib/api";
 import type { EvaluationSnapshot } from "@/lib/types";
 import { fmtNum, TEAM_COLOR_MAP } from "@/lib/utils";
 
@@ -60,7 +60,7 @@ export default function WhatsAppResultsPage() {
 
   useEffect(() => {
     if (!params?.id) return;
-    fetch(`${API_BASE}/api/whatsapp/results/${params.id}`, { cache: "no-store" })
+    apiFetch(`/api/whatsapp/results/${params.id}`, undefined, 30000)
       .then(async (r) => {
         if (!r.ok) throw new Error((await r.json())?.detail || "Results not found");
         return r.json();

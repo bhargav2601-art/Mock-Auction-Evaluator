@@ -12,7 +12,7 @@ import {
   Sparkles,
   Trash2,
 } from "lucide-react";
-import { API_BASE, api } from "@/lib/api";
+import { api, apiFetch } from "@/lib/api";
 import type { PlayerSummary } from "@/lib/types";
 import { fmtNum, roleBadgeClass } from "@/lib/utils";
 
@@ -157,11 +157,14 @@ export default function WhatsAppImportPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`${API_BASE}/api/whatsapp/parse`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ raw_chat: rawChat }),
-      });
+      const res = await apiFetch(
+        "/api/whatsapp/parse",
+        {
+          method: "POST",
+          body: JSON.stringify({ raw_chat: rawChat }),
+        },
+        45000
+      );
       if (!res.ok) throw new Error((await res.json())?.detail || "Parsing failed");
       const data = await res.json();
       if (!data.teams || data.teams.length === 0) {
@@ -271,33 +274,42 @@ export default function WhatsAppImportPage() {
         })),
       };
 
-      const startRes = await fetch(`${API_BASE}/api/whatsapp/analyse`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
+      const startRes = await apiFetch(
+        "/api/whatsapp/analyse",
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        },
+        30000
+      );
       if (!startRes.ok) throw new Error((await startRes.json())?.detail || "Failed to start analysis");
       const { job_id } = await startRes.json();
 
       // Poll genuine backend progress until completed
       const poll = async () => {
-        const jr = await fetch(`${API_BASE}/api/whatsapp/jobs/${job_id}`);
-        const jd = await jr.json();
-        setJobProgress({
-          progress: jd.progress || 0,
-          message: jd.message || "Working…",
-          result_summary: jd.result_summary || {},
-        });
-        if (jd.status === "completed" && jd.result_summary?.snapshot_id) {
-          router.push(`/whatsapp-import/results/${jd.result_summary.snapshot_id}`);
-          return;
-        }
-        if (jd.status === "failed") {
-          setError(jd.error || "Analysis failed");
+        try {
+          const jr = await apiFetch(`/api/whatsapp/jobs/${job_id}`, undefined, 15000);
+          if (!jr.ok) throw new Error(`Job status check returned HTTP ${jr.status}`);
+          const jd = await jr.json();
+          setJobProgress({
+            progress: jd.progress || 0,
+            message: jd.message || "Working…",
+            result_summary: jd.result_summary || {},
+          });
+          if (jd.status === "completed" && jd.result_summary?.snapshot_id) {
+            router.push(`/whatsapp-import/results/${jd.result_summary.snapshot_id}`);
+            return;
+          }
+          if (jd.status === "failed") {
+            setError(jd.error || "Analysis failed");
+            setStep("review");
+            return;
+          }
+          setTimeout(poll, 450);
+        } catch (pollErr) {
+          setError(pollErr instanceof Error ? pollErr.message : "Lost connection while polling analysis progress.");
           setStep("review");
-          return;
         }
-        setTimeout(poll, 450);
       };
       setTimeout(poll, 350);
     } catch (err) {

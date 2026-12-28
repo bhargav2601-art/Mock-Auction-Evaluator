@@ -3,18 +3,43 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Activity, Moon, Sun } from "lucide-react";
+import { Activity, AlertTriangle, Moon, Sun } from "lucide-react";
+import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [dark, setDark] = useState(true);
+  const [backendWarning, setBackendWarning] = useState<string | null>(null);
 
   useEffect(() => {
     const saved = typeof window !== "undefined" ? localStorage.getItem("ipl-si-theme") : null;
     const isDark = saved ? saved === "dark" : true;
     setDark(isDark);
     document.documentElement.classList.toggle("dark", isDark);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .health()
+      .then((h) => {
+        if (!active) return;
+        if (!h.db_ok) {
+          setBackendWarning("Connected to backend API, but its database is unavailable. Check DATABASE_URL and backend logs.");
+        } else if (h.data_ready === false) {
+          setBackendWarning("Backend API is connected, but the player database is empty. Run backend/scripts/ensure_data.py to ingest verified Cricsheet data.");
+        } else {
+          setBackendWarning(null);
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        setBackendWarning(err instanceof Error ? err.message : "Backend API unreachable.");
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const toggleTheme = () => {
@@ -84,6 +109,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </header>
 
       <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-8 sm:py-10">
+        {backendWarning && (
+          <div className="mb-6 p-3.5 rounded-xl border border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-xs flex items-start gap-2.5">
+            <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+            <div className="leading-relaxed">
+              <strong className="font-semibold">Backend connection issue: </strong>
+              {backendWarning}
+            </div>
+          </div>
+        )}
         {children}
       </main>
 

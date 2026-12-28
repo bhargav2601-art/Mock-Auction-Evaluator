@@ -9,8 +9,9 @@ class Base(DeclarativeBase):
 
 
 settings = get_settings()
+db_url = settings.normalized_database_url
 
-is_sqlite = settings.database_url.startswith("sqlite")
+is_sqlite = db_url.startswith("sqlite")
 connect_args = {"check_same_thread": False, "timeout": 30} if is_sqlite else {}
 engine_kwargs = {
     "connect_args": connect_args,
@@ -21,7 +22,7 @@ if not is_sqlite:
     engine_kwargs["pool_size"] = 10
     engine_kwargs["max_overflow"] = 20
 
-engine = create_engine(settings.database_url, **engine_kwargs)
+engine = create_engine(db_url, **engine_kwargs)
 
 if is_sqlite:
     @event.listens_for(engine, "connect")

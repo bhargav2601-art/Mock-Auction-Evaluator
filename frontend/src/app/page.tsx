@@ -15,7 +15,7 @@ import {
   Sparkles,
   Trash2,
 } from "lucide-react";
-import { API_BASE, api } from "@/lib/api";
+import { api, apiFetch } from "@/lib/api";
 import type { PlayerSummary } from "@/lib/types";
 import { fmtNum, roleBadgeClass } from "@/lib/utils";
 
@@ -167,11 +167,14 @@ export default function SimpleAnalyserHomePage() {
     }
     setLoading(true);
     try {
-      const res = await fetch(`${API_BASE}/api/simple/parse`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ teams: nonEmpty }),
-      });
+      const res = await apiFetch(
+        "/api/simple/parse",
+        {
+          method: "POST",
+          body: JSON.stringify({ teams: nonEmpty }),
+        },
+        45000
+      );
       if (!res.ok) throw new Error((await res.json())?.detail || "Could not verify players");
       const data = await res.json();
       setVerifiedTeams(data.teams);
@@ -250,11 +253,14 @@ export default function SimpleAnalyserHomePage() {
     setCbNote(null);
     setError(null);
     try {
-      const res = await fetch(`${API_BASE}/api/simple/cricbuzz-lookup`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: cbUrl.trim() }),
-      });
+      const res = await apiFetch(
+        "/api/simple/cricbuzz-lookup",
+        {
+          method: "POST",
+          body: JSON.stringify({ url: cbUrl.trim() }),
+        },
+        20000
+      );
       const data = await res.json();
       if (!res.ok) throw new Error(data?.detail || "Could not look up Cricbuzz profile URL");
       setCbNote(data.note);
@@ -277,45 +283,54 @@ export default function SimpleAnalyserHomePage() {
     setJobState({ progress: 4, message: "Verifying player identities…", summary: {} });
     try {
       const title = verifiedTeams.map((t) => t.team_name).slice(0, 4).join(" vs ") + (verifiedTeams.length > 4 ? ` +${verifiedTeams.length - 4}` : "");
-      const start = await fetch(`${API_BASE}/api/simple/analyse`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          auction_name: title || "IPL Squad Comparison",
-          iterations: 5000,
-          teams: verifiedTeams.map((t) => ({
-            team_name: t.team_name,
-            short_code: t.short_code,
-            players: t.players
-              .filter((p) => p.matched_player)
-              .map((p) => ({
-                player_id: p.matched_player!.id,
-                batting_order: p.batting_order,
-                is_impact: p.is_impact,
-                impact_role: p.impact_role,
-                is_captain: p.is_captain,
-                is_wicketkeeper: p.is_wicketkeeper,
-              })),
-          })),
-        }),
-      });
+      const start = await apiFetch(
+        "/api/simple/analyse",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            auction_name: title || "IPL Squad Comparison",
+            iterations: 5000,
+            teams: verifiedTeams.map((t) => ({
+              team_name: t.team_name,
+              short_code: t.short_code,
+              players: t.players
+                .filter((p) => p.matched_player)
+                .map((p) => ({
+                  player_id: p.matched_player!.id,
+                  batting_order: p.batting_order,
+                  is_impact: p.is_impact,
+                  impact_role: p.impact_role,
+                  is_captain: p.is_captain,
+                  is_wicketkeeper: p.is_wicketkeeper,
+                })),
+            })),
+          }),
+        },
+        30000
+      );
       if (!start.ok) throw new Error((await start.json())?.detail || "Failed to start analysis");
       const { job_id } = await start.json();
 
       const poll = async () => {
-        const jr = await fetch(`${API_BASE}/api/whatsapp/jobs/${job_id}`);
-        const jd = await jr.json();
-        setJobState({ progress: jd.progress || 0, message: jd.message || "Analysing…", summary: jd.result_summary || {} });
-        if (jd.status === "completed" && jd.result_summary?.snapshot_id) {
-          router.push(`/results/${jd.result_summary.snapshot_id}`);
-          return;
-        }
-        if (jd.status === "failed") {
-          setError(jd.error || "Analysis failed");
+        try {
+          const jr = await apiFetch(`/api/whatsapp/jobs/${job_id}`, undefined, 15000);
+          if (!jr.ok) throw new Error(`Job status check returned HTTP ${jr.status}`);
+          const jd = await jr.json();
+          setJobState({ progress: jd.progress || 0, message: jd.message || "Analysing…", summary: jd.result_summary || {} });
+          if (jd.status === "completed" && jd.result_summary?.snapshot_id) {
+            router.push(`/results/${jd.result_summary.snapshot_id}`);
+            return;
+          }
+          if (jd.status === "failed") {
+            setError(jd.error || "Analysis failed");
+            setStep(2);
+            return;
+          }
+          setTimeout(poll, 450);
+        } catch (pollErr) {
+          setError(pollErr instanceof Error ? pollErr.message : "Lost connection while polling analysis progress.");
           setStep(2);
-          return;
         }
-        setTimeout(poll, 400);
       };
       setTimeout(poll, 300);
     } catch (err) {
