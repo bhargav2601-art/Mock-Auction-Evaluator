@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import "./curtain.css";
 
 const SESSION_KEY = "ipl_si_curtain_seen_v1";
 const REVEAL_THRESHOLD = 0.72; // Progress (0..1) where curtain finishes lifting automatically
