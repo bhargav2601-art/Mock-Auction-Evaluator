@@ -18,7 +18,8 @@ jobs:
         with:
           python-version: "3.13"
       - run: pip install -r requirements.txt
-      - run: pytest -v tests/test_core.py
+      - run: python scripts/unpack_seed.py
+      - run: pytest -v tests/test_core.py tests/test_all_team_modes.py tests/test_upgrade_modules.py tests/test_engine_v2.py
 
   frontend-build:
     runs-on: ubuntu-latest
